@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { QuotaWaitEvent } from "../extensions/quota-wait/core/events.ts";
-import type { Wake } from "../extensions/quota-wait/shell/process.ts";
+import { REARM_TOLERANCE_MS } from "../extensions/quota-wait/core/coordinator.ts";
 import { ABORT_GRACE_MS, stateOf } from "../extensions/quota-wait/shell/session.ts";
 import { START } from "./fake-clock.ts";
 import type { FakeSession } from "./fake-pi.ts";
@@ -174,18 +174,14 @@ test("a session whose appendEntry throws still holds and resumes", async () => {
 });
 
 // One random scenario: sessions failing, aborting (with or without a user
-// action after), switching models, running the command, succeeding, quitting.
-async function scenario(seed: number): Promise<QuotaWaitEvent[]> {
+// action after), switching models, running the command, answering, settling,
+// quitting. A model of each session, built from the scenario's own inputs and
+// the published events alone, says what its next failure and its settle may do.
+async function scenario(seed: number, reached: Set<string>): Promise<QuotaWaitEvent[]> {
   const rnd = mulberry32(seed);
   const pick = (n: number): number => Math.floor(rnd() * n);
-  const k = kit({ staggerMs: 1000, leadTimeoutMs: 60_000, maxWaitsPerRun: 1 + (seed % 2) }, { seed });
-  const wakes = new Map<string, Wake[]>();
-  const join = k.rt.join;
-  k.rt.join = (r, onWake) =>
-    join(r, (w) => {
-      wakes.set(r.waitId, [...(wakes.get(r.waitId) ?? []), w]);
-      onWake(w);
-    });
+  const maxWaits = 1 + (seed % 2);
+  const k = kit({ staggerMs: 1000, leadTimeoutMs: 60_000, maxWaitsPerRun: maxWaits }, { seed });
   const n = 1 + pick(4);
   const ss: FakeSession[] = [];
   for (let i = 0; i < n; i++) ss.push(await open(k, { sessionId: `s${i}` }));
@@ -194,19 +190,63 @@ async function scenario(seed: number): Promise<QuotaWaitEvent[]> {
   const SETTLE_MAX = 100;
   const later = [HOUR / 2, HOUR, 2 * HOUR];
 
+  // The model. Every reset the headers named; per session and run: a
+  // release no failure, answer or settle has followed yet (a continuation is
+  // owed), a release at all, a hold the user cancelled, the holds started.
+  const named = new Set<number>();
+  const owed = ss.map(() => false);
+  const released = ss.map(() => false);
+  const cancelled = ss.map(() => false);
+  const holds = ss.map(() => 0);
+  let read = 0;
+  const catchUp = (): void => {
+    for (; read < k.published.length; read++) {
+      const e = k.published[read]!;
+      const i = Number(e.sessionId.slice(1));
+      if (e.type === "start") assert.ok(++holds[i]! <= maxWaits, `at most maxWaitsPerRun holds a run (seed ${seed})`);
+      if (e.type !== "end") continue;
+      if (e.outcome === "resumed") owed[i] = released[i] = true;
+      else if (e.reason === "command" || e.reason === "model-switch") cancelled[i] = true;
+    }
+  };
+  const settle = async (i: number, outcome: "error" | "completed" | "aborted"): Promise<void> => {
+    catchUp();
+    const [r] = await ss[i]!.fire("agent_before_settle", { outcome, entries: [], continue: false });
+    const due = owed[i]! && outcome === "error";
+    assert.equal(r !== undefined, due, `a continuation iff a release owes one (seed ${seed})`);
+    if (outcome === "error") reached.add(due ? "continuation" : released[i] ? "no continuation after a later failure" : "no continuation");
+    await ss[i]!.fire("agent_settled", { aborted: outcome === "aborted" });
+    owed[i] = released[i] = cancelled[i] = false;
+    holds[i] = 0;
+  };
+
   for (let step = 0; step < 25; step++) {
     const i = pick(n);
     const s = ss[i]!;
     switch (pick(9)) {
       case 0:
-      case 1:
+      case 1: {
         if (await busy(i)) break;
-        turns[i] = (await failTurn(s, pick(5) === 0 ? { headers: {} } : { headers: fiveHour(k.clock.now() + later[pick(3)]!) })).turn;
+        catchUp();
+        owed[i] = false; // the resend failed: only a release of this failure owes one
+        const reset = pick(5) === 0 ? undefined : k.clock.now() + later[pick(3)]!;
+        if (reset !== undefined) named.add(reset);
+        const from = k.published.length;
+        turns[i] = (await failTurn(s, { headers: reset === undefined ? {} : fiveHour(reset) })).turn;
+        if (!cancelled[i]) break;
+        reached.add("failure after a cancel");
+        assert.equal(await settled(turns[i]!), true, `a cancelled run holds no more (seed ${seed})`);
+        assert.deepEqual(
+          k.published.slice(from).filter((e) => e.sessionId === `s${i}`),
+          [],
+          `a cancelled run tells no more (seed ${seed})`,
+        );
         break;
+      }
       case 2: {
         s.abort();
         await k.clock.advance(pick(SETTLE_MAX));
-        await s.fire("agent_settled", { aborted: true });
+        await settle(i, "aborted");
         s.startRun();
         if (pick(2) === 0) {
           await k.clock.advance(pick(3000));
@@ -220,9 +260,14 @@ async function scenario(seed: number): Promise<QuotaWaitEvent[]> {
         break;
       case 4:
         await s.fire("after_provider_response", { status: 200, headers: ALLOWED });
+        named.add(RESET); // the answer's headers name the fixture's reset
+        if (await busy(i)) break;
+        await s.fire("message_end", { message: { role: "assistant", stopReason: "stop" } });
+        catchUp();
+        owed[i] = false;
         break;
       case 5:
-        if (!(await busy(i))) await s.fire("agent_settled", { aborted: false });
+        if (!(await busy(i))) await settle(i, pick(2) === 0 ? "error" : "completed");
         break;
       default:
         await k.clock.advance(pick(HOUR));
@@ -230,28 +275,43 @@ async function scenario(seed: number): Promise<QuotaWaitEvent[]> {
   }
   for (const s of ss) await s.dispose();
   await k.clock.advance(ABORT_GRACE_MS + SETTLE_MAX);
+  catchUp();
 
   const es = k.published;
+  const ms = (iso: string): number => Date.parse(iso);
   for (const st of starts(es)) {
     assert.ok(st.wakeAt >= st.resetAt, `wakeAt before resetAt (seed ${seed})`);
+    assert.ok(named.has(ms(st.resetAt)), `a start's reset is one the headers named (seed ${seed})`);
     assert.equal(ends(es).filter((e) => e.waitId === st.waitId).length, 1, `one end per start (seed ${seed})`);
   }
   for (const end of ends(es)) {
     assert.equal(end.outcome === "cancelled", end.reason !== undefined, `reason iff cancelled (seed ${seed})`);
-    assert.equal(starts(es).filter((e) => e.waitId === end.waitId).length, 1, `end of a started wait (seed ${seed})`);
-    const last = wakes.get(end.waitId)?.at(-1);
-    assert.equal(end.resetAt, new Date(last!.resetAt).toISOString(), `end.resetAt is the last re-arm's (seed ${seed})`);
+    const own = starts(es).filter((e) => e.waitId === end.waitId);
+    assert.equal(own.length, 1, `end of a started wait (seed ${seed})`);
+    const st = own[0]!;
+    // A re-arm takes a later joiner's reset, more than the tolerance later each time.
+    const [from, to] = [ms(st.resetAt), ms(end.resetAt)];
+    if (end.rearms === 0) assert.equal(to, from, `no re-arm keeps the start's reset (seed ${seed})`);
+    else {
+      reached.add("rearm");
+      assert.ok(to - from > end.rearms * REARM_TOLERANCE_MS, `each re-arm moves the reset on (seed ${seed})`);
+      const joiner = starts(es).find((j) => j.waitId !== end.waitId && ms(j.resetAt) === to && ms(j.ts) >= ms(st.ts) && ms(j.ts) <= ms(end.ts));
+      assert.ok(joiner !== undefined, `a re-arm's reset is a joiner's during the wait (seed ${seed})`);
+    }
     const emittedAt = k.publishedAt[es.indexOf(end)]!;
+    if (end.outcome === "resumed") assert.ok(emittedAt >= to + k.settings.marginMs, `no release before the reset (seed ${seed})`);
     if (end.reason === "abort" || end.reason === "shutdown")
-      assert.ok(emittedAt - Date.parse(end.ts) <= ABORT_GRACE_MS + SETTLE_MAX, `deferred end in time (seed ${seed})`);
+      assert.ok(emittedAt - ms(end.ts) <= ABORT_GRACE_MS + SETTLE_MAX, `deferred end in time (seed ${seed})`);
   }
   return es;
 }
 
 test("event invariants (property)", async () => {
   const seen = new Set<string>();
+  const reached = new Set<string>();
   for (let seed = 1; seed <= 100; seed++)
-    for (const e of await scenario(seed)) seen.add(e.type === "end" ? (e.reason ?? e.outcome) : e.type === "skip" ? `skip:${e.reason}` : e.role);
-  // The scenarios reach every outcome.
+    for (const e of await scenario(seed, reached)) seen.add(e.type === "end" ? (e.reason ?? e.outcome) : e.type === "skip" ? `skip:${e.reason}` : e.role);
+  // The scenarios reach every outcome and every case of the model.
   for (const x of ["lead", "follower", "resumed", "abort", "shutdown", "model-switch", "command", "skip:no-reset", "skip:loop"]) assert.ok(seen.has(x), x);
+  for (const x of ["continuation", "no continuation after a later failure", "no continuation", "failure after a cancel", "rearm"]) assert.ok(reached.has(x), x);
 });

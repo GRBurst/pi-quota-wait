@@ -13,8 +13,10 @@ export type SessionOpts = {
   sessionId: string;
   sessionFile?: string;
   model: Model;
-  /** isUsingOAuth's answer; default true */
-  oauth?: boolean;
+  /** isUsingOAuth's answer, for every model or by model; default true */
+  oauth?: boolean | ((m: Model) => boolean);
+  /** The models the registry finds; default every model */
+  known?: Model[];
   mode?: "tui" | "rpc" | "json" | "print";
   hasUI?: boolean;
   branch?: BranchEntry[];
@@ -55,8 +57,9 @@ export function fakeSession(o: SessionOpts) {
       getBranch: () => branch,
     },
     modelRegistry: {
-      find: (provider: string, id: string): Model => ({ provider, id }),
-      isUsingOAuth: (): boolean => o.oauth ?? true,
+      find: (provider: string, id: string): Model | undefined =>
+        o.known === undefined || o.known.some((m) => m.provider === provider && m.id === id) ? { provider, id } : undefined,
+      isUsingOAuth: (m: Model): boolean => (typeof o.oauth === "function" ? o.oauth(m) : (o.oauth ?? true)),
       getApiKeyForProvider: async (): Promise<string | undefined> => "token",
     },
   };

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import type { QuotaWaitEvent } from "../extensions/quota-wait/core/events.ts";
 import { DEFAULTS } from "../extensions/quota-wait/core/settings.ts";
 import { START } from "./fake-clock.ts";
+import type { Model } from "./fake-pi.ts";
 import { events, failTurn, kit, MODEL, open, RESET, settled, type Failure } from "./session-kit.ts";
 
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -71,6 +72,31 @@ test("virtual model: the failed message's provider and model decide", async () =
   assert.equal(start?.provider, "anthropic");
   assert.equal(start?.model, MODEL);
 });
+
+// The OAuth question goes to the failed message's model, or, if the registry
+// does not know it, to the session's.
+const SESSION_MODEL = { provider: "anthropic", id: "claude-session" };
+const apiKeySession = (m: Model): boolean => m.id !== SESSION_MODEL.id;
+const FALLBACK: [string, { known: Model[]; model: Model | undefined; oauth?: (m: Model) => boolean; holds: boolean }][] = [
+  ["a known model, an API-key session model ⇒ hold", { known: [{ provider: "anthropic", id: MODEL }], model: SESSION_MODEL, oauth: apiKeySession, holds: true }],
+  ["an unknown model, an OAuth session model ⇒ hold", { known: [], model: SESSION_MODEL, holds: true }],
+  ["an unknown model, an API-key session model ⇒ no hold", { known: [], model: SESSION_MODEL, oauth: apiKeySession, holds: false }],
+  ["an unknown model, no session model ⇒ no hold", { known: [], model: undefined, holds: false }],
+];
+
+for (const [name, row] of FALLBACK) {
+  test(`OAuth question: ${name}`, async () => {
+    const k = kit();
+    const s = await open(k, { known: row.known, ...(row.oauth === undefined ? {} : { oauth: row.oauth }) });
+    s.ctx.model = row.model;
+    const { turn } = await failTurn(s);
+    assert.equal(await settled(turn), !row.holds);
+    assert.deepEqual(
+      events(s).map((e) => [e.type, e.model]),
+      row.holds ? [["start", MODEL]] : [],
+    );
+  });
+}
 
 test("hold until release", async () => {
   const k = kit();
