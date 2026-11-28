@@ -272,6 +272,21 @@ test("rearm: a restart waiter's record takes the new reset", async () => {
   await resumesAt([...s.branch], RESET + HOUR);
 });
 
+test("esc then reload never resumes", async () => {
+  const k = kit({ resumeAfterRestart: true });
+  const { s, turn } = await holding(k);
+  s.abort();
+  await settled(turn);
+  await s.fire("agent_settled", { aborted: true });
+  await s.fire("session_shutdown", { reason: "reload" });
+  assert.deepEqual(ops(s), ["open", "close"]);
+  const again = await open(k, { sessionId: "s1", branch: s.branch }, "reload");
+  await k.clock.advance(RESET - START);
+  assert.deepEqual(events(again), []);
+  assert.deepEqual(again.sent, []);
+  await again.dispose();
+});
+
 test("esc never resumes", async () => {
   const k = kit({ resumeAfterRestart: true });
   const { s, turn } = await holding(k);

@@ -91,6 +91,17 @@ test("esc then late quit", async () => {
   oneEnd(k, s, "abort", t, t + ABORT_GRACE_MS);
 });
 
+// pi refuses to reload during a run, so it never aborts for one: the abort was an Esc.
+test("esc then reload", async () => {
+  const { k, s, turn, t } = await holding();
+  s.abort();
+  await afterCause(k, s, turn);
+  await s.fire("agent_settled", { aborted: true });
+  await k.clock.advance(10);
+  await s.fire("session_shutdown", { reason: "reload" });
+  oneEnd(k, s, "abort", t, t + 10);
+});
+
 test("abort then model_select", async () => {
   const { k, s, turn, t } = await holding();
   s.abort();

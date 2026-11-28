@@ -19,7 +19,8 @@ import { appendClose, appendOpen } from "./record.ts";
 import { showWait, type Shown } from "./ui.ts";
 
 // An aborted hold ends as "abort" this long after its run settled, unless a
-// shutdown (a quit: pi aborts before every teardown) or a user action comes first.
+// shutdown (a quit: pi aborts before every teardown but a reload) or a user
+// action comes first.
 export const ABORT_GRACE_MS = 2000;
 
 /** What a restart waiter sends at its release to resume the interrupted run. */
@@ -366,8 +367,10 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     },
   });
 
-  pi.on("session_shutdown", () => {
-    finalize("shutdown");
+  // pi refuses to reload during a run, so it never aborts for a reload: an
+  // abort before one was an Esc.
+  pi.on("session_shutdown", (e) => {
+    finalize(e.reason === "reload" ? "abort" : "shutdown");
     dropRestart(false);
     cancelCurrent("shutdown");
   });
