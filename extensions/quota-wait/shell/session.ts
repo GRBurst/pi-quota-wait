@@ -5,8 +5,12 @@
 // quota-wait enabled.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ADAPTERS } from "../core/adapter.ts";
+import { rateLimitLike } from "../core/classify.ts";
+import { decide, type Evidence } from "../core/decide.ts";
+import { CHANNEL, endEvent, startEvent, type QuotaWaitEvent } from "../core/events.ts";
 import { isChildSessionFile } from "../core/restart.ts";
 import type { Parsed, ProviderId, Settings } from "../core/settings.ts";
+import type { Exhausted } from "../core/windows.ts";
 import type { ProcessDeps, Runtime } from "./process.ts";
 
 export type SessionDeps = {
@@ -32,6 +36,7 @@ const STATES = new WeakMap<object, SessionState>();
 export const stateOf = (pi: object): Readonly<SessionState> | undefined => STATES.get(pi);
 
 type Active = { settings: Settings; rt: Runtime; sessionId: string; isChild: boolean };
+type Who = { sessionId: string; provider: string; model: string };
 
 export function install(pi: ExtensionAPI, deps: SessionDeps): void {
   const { clock } = deps.process;
@@ -77,4 +82,53 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
   pi.on("turn_start", () => {
     st.lastFailure = undefined;
   });
+
+  // Every event goes to the session's bus first, then to the registry's subscribers.
+  const emit = (a: Active, e: QuotaWaitEvent): void => {
+    pi.events.emit(CHANNEL, e);
+    a.rt.publish(e);
+  };
+
+  // The gate: a failed assistant turn of a configured provider, on a
+  // subscription (OAuth), not aborted, that looks like a rate limit.
+  pi.on("turn_end", async (e, ctx) => {
+    const a = on;
+    const msg = e.message;
+    if (a === undefined || msg.role !== "assistant" || msg.stopReason !== "error") return;
+    const { provider, model } = msg;
+    const failure = st.lastFailure;
+    const evidence = failure !== undefined && configured(a, provider) ? ADAPTERS[provider].fromHeaders(failure.headers, failure.at) : undefined;
+    if (!rateLimitLike({ status: failure?.status, decisive: evidence?.decisive ?? false, text: msg.errorMessage })) return;
+    if (!configured(a, provider)) return;
+    const m = ctx.modelRegistry.find(provider, model) ?? ctx.model;
+    if (m === undefined || !ctx.modelRegistry.isUsingOAuth(m) || ctx.signal?.aborted) return;
+
+    const ev: Evidence = { failure: evidence, episode: a.rt.episodeFor(provider, model), lastKnown: a.rt.lastKnown(provider) };
+    let d = decide(ev, provider, model, clock.now(), a.settings);
+    if (d.kind === "probe") {
+      const probed = await a.rt.probe(provider, failure?.at ?? clock.now(), () => ctx.modelRegistry.getApiKeyForProvider(provider));
+      if (probed !== "failed") a.rt.observe(provider, probed);
+      d = decide({ ...ev, probe: probed === "failed" ? { failed: true } : { readings: probed } }, provider, model, clock.now(), a.settings);
+    }
+    if (evidence !== undefined) a.rt.observe(provider, evidence.readings);
+    if (d.kind !== "wait") return;
+    await hold(a, { sessionId: a.sessionId, provider, model }, d.exhausted);
+  });
+
+  // Waits in the runtime's queue until the coordinator releases this session.
+  async function hold(a: Active, who: Who, exhausted: Exhausted): Promise<void> {
+    const waitId = deps.newId();
+    const since = clock.now();
+    const { window, scope, source } = exhausted;
+    let started = false;
+    const release = await a.rt.join({ ...who, waitId, mode: "hold", exhausted }, (w) => {
+      if (started) return;
+      started = true;
+      emit(a, startEvent({ ...who, waitId, window, scope, resetAt: w.resetAt, wakeAt: w.wakeAt, source, role: w.role, mode: "hold" }, since));
+    });
+    const now = clock.now();
+    const { role, rearms, resetAt } = release;
+    const end = { ...who, waitId, window, scope, resetAt, rearms, role, mode: "hold" as const, waitedMs: now - since };
+    emit(a, endEvent(release.outcome === "resumed" ? { ...end, outcome: "resumed" } : { ...end, outcome: "cancelled", reason: release.reason }, now));
+  }
 }

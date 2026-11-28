@@ -35,6 +35,7 @@ export type JoinRequest = {
 };
 
 type Outcome = { role: Role; rearms: number; resetAt: number; wakeAt: number };
+export type Wake = { role: Role; resetAt: number; wakeAt: number };
 export type Release = ({ outcome: "resumed" } | { outcome: "cancelled"; reason: CancelReason }) & Outcome;
 
 export interface Runtime {
@@ -45,8 +46,8 @@ export interface Runtime {
   episodeFor(provider: string, model: string): Exhausted | undefined;
   armed(provider: string): boolean;
   episodes(): readonly Episode[];
-  /** `onWake` hears the wake time at the join and again at each re-arm. */
-  join(r: JoinRequest, onWake: (w: { wakeAt: number; role: Role }) => void): Promise<Release>;
+  /** `onWake` hears the reset, the wake time and the role at the join, and again at each re-arm. */
+  join(r: JoinRequest, onWake: (w: Wake) => void): Promise<Release>;
   /** Resolves that join as cancelled; waits() drops it at once. */
   cancel(waitId: string, reason: CancelReason): void;
   cancelAll(reason: "command"): number;
@@ -64,7 +65,7 @@ type Waiter = Outcome & {
   request: JoinRequest;
   since: number;
   resolve(r: Release): void;
-  onWake(w: { wakeAt: number; role: Role }): void;
+  onWake(w: Wake): void;
 };
 
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -111,7 +112,7 @@ export function createRuntime(deps: ProcessDeps, settings: Settings): Runtime {
     if (w === undefined) return;
     if (f.e === "rearmed") {
       Object.assign(w, { rearms: w.rearms + 1, resetAt: f.resetAt, wakeAt: f.wakeAt });
-      w.onWake({ wakeAt: f.wakeAt, role: w.role });
+      w.onWake({ role: w.role, resetAt: f.resetAt, wakeAt: f.wakeAt });
       return;
     }
     waiters.delete(f.waitId);
@@ -175,7 +176,7 @@ export function createRuntime(deps: ProcessDeps, settings: Settings): Runtime {
           const lead = ep.phase === "armed" && ep.queue[0]?.waitId === waitId;
           Object.assign(w, { role: lead ? "lead" : "follower", resetAt: ep.exhausted.resetAt, wakeAt: ep.wakeAt });
         }
-        onWake({ wakeAt: w.wakeAt, role: w.role });
+        onWake({ role: w.role, resetAt: w.resetAt, wakeAt: w.wakeAt });
       });
     },
     cancel,

@@ -18,13 +18,13 @@ export const MODEL = "claude-opus-5-5";
 
 export type Kit = ReturnType<typeof kit>;
 
-export function kit(over: Partial<Settings> = {}, o: { seed?: number; settings?: SessionDeps["settings"] } = {}) {
+export function kit(over: Partial<Settings> = {}, o: { seed?: number; settings?: SessionDeps["settings"]; agentDir?: string } = {}) {
   const clock = fakeClock(o.seed ?? 1);
   const settings: Settings = { ...DEFAULTS, enabled: true, marginMs: 0, jitterMs: [0, 0], ...over };
   const fetches: unknown[] = [];
   const process: ProcessDeps = {
     clock,
-    agentDir: "/nonexistent",
+    agentDir: o.agentDir ?? "/nonexistent",
     fetch: (async (...args: unknown[]) => {
       fetches.push(args);
       throw new Error("offline");
