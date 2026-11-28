@@ -54,6 +54,10 @@ const release = (w: Waiter, role: Role, ep: Episode): Effect => ({
   wakeAt: ep.wakeAt,
 });
 
+// A later reset re-arms only past this: the fallback reset (retry-after) is
+// counted from each response, so two failures of one hit differ by some ms.
+export const REARM_TOLERANCE_MS = 1000;
+
 const wakeAtOf = (resetAt: number, jitter: number, cfg: Cfg): number => resetAt + cfg.marginMs + jitter;
 
 // A later reset moves the whole episode: back to armed, new wake time (from
@@ -76,7 +80,8 @@ function join(episodes: Episodes, i: Extract<Input, { t: "join" }>, cfg: Cfg): S
     const episode: Episode = { phase: "armed", key, exhausted: i.exhausted, jitter: i.jitter, wakeAt, queue: [waiter] };
     return { episodes: { ...episodes, [key]: episode }, fx: [] };
   }
-  const { episode, fx } = i.exhausted.resetAt > known.exhausted.resetAt ? rearm(known, i, cfg) : { episode: known, fx: [] };
+  const later = i.exhausted.resetAt - known.exhausted.resetAt > REARM_TOLERANCE_MS;
+  const { episode, fx } = later ? rearm(known, i, cfg) : { episode: known, fx: [] };
   const queue = i.head ? [waiter, ...episode.queue] : [...episode.queue, waiter];
   return { episodes: { ...episodes, [key]: { ...episode, queue } }, fx };
 }

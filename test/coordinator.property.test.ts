@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { initial, reduce, type CoordState, type Effect, type Episode, type Input } from "../extensions/quota-wait/core/coordinator.ts";
+import { initial, REARM_TOLERANCE_MS, reduce, type CoordState, type Effect, type Episode, type Input } from "../extensions/quota-wait/core/coordinator.ts";
 import { episodeKey, type Exhausted } from "../extensions/quota-wait/core/windows.ts";
 import { mulberry32 } from "./prng.ts";
 
@@ -96,7 +96,9 @@ function scenario(seed: number): void {
 
     for (const key of latestReset.keys()) if (s.episodes[key] === undefined) latestReset.delete(key);
     for (const ep of Object.values(s.episodes)) {
-      assert.equal(ep.exhausted.resetAt, latestReset.get(ep.key), `${note}: an episode waits for the latest reset`);
+      // The episode waits for a reset within the re-arm tolerance of the latest one (L3).
+      const latest = latestReset.get(ep.key) ?? Number.NaN;
+      assert.ok(ep.exhausted.resetAt <= latest && latest - ep.exhausted.resetAt <= REARM_TOLERANCE_MS, `${note}: an episode waits for the latest reset ${ep.exhausted.resetAt} vs ${latest}`);
       const was = pre.episodes[ep.key];
       if (was?.phase === "lead-out" && ep.phase === "open") {
         if (i.t === "success") reached.openedBySuccess++;

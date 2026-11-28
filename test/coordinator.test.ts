@@ -145,6 +145,15 @@ const lastStep = (s: CoordState, i: Input): Run => step(s, i);
 const three = [join(0, 1, 100_000, 7), join(1, 2, 100_000, 8), join(2, 3, 100_000, 9)];
 const released = (fx: readonly Effect[]) => releases(fx).map((r) => [r.waitId, r.role]);
 
+test("a reset at most a second later is the same reset: no re-arm (L3)", () => {
+  const first = step(initial, join(0, 1, 100_000, 7)).s;
+  const same = step(first, join(700, 2, 100_700, 9));
+  assert.deepEqual(same.fx.filter((e) => e.e === "rearmed"), []);
+  assert.equal(same.s.episodes[KEY]?.wakeAt, 105_007);
+  const later = step(first, join(700, 2, 101_001, 9));
+  assert.equal(later.fx.filter((e) => e.e === "rearmed").length, 1);
+});
+
 test("success opens and staggers", () => {
   const afterLead = play(...three, tickAt(WAKE));
   assert.deepEqual(released(afterLead.fx), [["w1", "lead"]]);
