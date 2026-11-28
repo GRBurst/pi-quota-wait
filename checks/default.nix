@@ -29,4 +29,10 @@ in {
   npm-deps = npm.check;
   leak = leakLib.check ../.;
   leak-selftest = leakLib.selftest;
+  # The citations test over every tracked file (the unit build sees only the
+  # package's sources): the flake's own source is the git-tracked tree.
+  citations = pkgs.runCommand "citations" {nativeBuildInputs = [pkgs.nodejs];} ''
+    node --test --experimental-strip-types ${../.}/test/citations.test.ts
+    touch $out
+  '';
 }

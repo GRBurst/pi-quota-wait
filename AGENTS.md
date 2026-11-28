@@ -56,6 +56,7 @@ Commits are unsigned: `git -c commit.gpgsign=false commit`.
 | `typecheck-harness` | the type check's runner accepts a clean tree and rejects an implicit any, a wrong use of pi's declarations and an empty tree |
 | `npm-deps` | the toolchain installed from `checks/npm/package-lock.json` is what `package.json` there declares |
 | `leak`, `leak-selftest` | the leak scan below, and its own self-test |
+| `citations` | `test/citations.test.ts` over every tracked file (the flake's source): no citation of documents kept outside the repository |
 
 pi's types for the type check come from the npm package
 `@earendil-works/pi-coding-agent`, pinned in `checks/npm` to the minimum pi
