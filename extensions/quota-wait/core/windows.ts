@@ -20,3 +20,19 @@ export type Exhausted = { provider: string; window: WindowId; scope?: string; re
 // Waiters on the same window share an episode.
 export const episodeKey = (e: { provider: string; window: WindowId; scope?: string }): string =>
   `${e.provider}|${e.window}|${e.scope ?? ""}`;
+
+// A scoped window ("opus") binds only models of that family.
+export const appliesTo = (scope: string | undefined, model: string): boolean =>
+  !scope || model.toLowerCase().includes(scope);
+
+const isExhausted = (r: Reading, threshold: number): boolean =>
+  r.status === "rejected" || (r.utilization ?? 0) >= threshold;
+
+// The window to wait for: of the applicable readings that are used up and
+// reset in the future, the one that resets last. `threshold` is the
+// utilization (a fraction) that counts as used up.
+export function binding(rs: readonly Reading[], model: string, now: number, threshold: number): Reading | undefined {
+  return rs
+    .filter((r) => appliesTo(r.scope, model) && r.resetAt > now && isExhausted(r, threshold))
+    .reduce<Reading | undefined>((latest, r) => (latest === undefined || r.resetAt > latest.resetAt ? r : latest), undefined);
+}
