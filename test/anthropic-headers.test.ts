@@ -45,6 +45,17 @@ test("claim only: an unknown claim yields no reading, but the failure is decisiv
   assert.deepEqual(e, { decisive: true, readings: [] });
 });
 
+test("a rejected window without its own reset takes the unified reset, then retry-after (R12)", () => {
+  const unified = fromHeaders({ [`${P}status`]: "rejected", [`${P}5h-status`]: "rejected", [`${P}reset`]: "1795734000" }, AT);
+  assert.deepEqual(unified.readings, [{ provider: "anthropic", window: "5h", status: "rejected", resetAt: 1_795_734_000_000, observedAt: AT }]);
+  const retry = fromHeaders({ [`${P}5h-status`]: "rejected", "retry-after": "120" }, 0);
+  assert.deepEqual(retry.readings, [{ provider: "anthropic", window: "5h", status: "rejected", resetAt: 120_000, observedAt: 0 }]);
+});
+
+test("an allowed window without its own reset borrows no reset", () => {
+  assert.deepEqual(fromHeaders({ [`${P}5h-status`]: "allowed", [`${P}reset`]: "100" }, 0).readings, []);
+});
+
 test("retry-after fallback: no resets, rejected claim five_hour", () => {
   const e = fromHeaders({ [`${P}status`]: "rejected", [`${P}representative-claim`]: "five_hour", "retry-after": "120" }, 0);
   assert.deepEqual(e.readings, [{ provider: "anthropic", window: "5h", status: "rejected", resetAt: 120_000, observedAt: 0 }]);

@@ -33,16 +33,19 @@ const timeOf = (raw: string | undefined, base = 0): number | undefined => {
 
 const reading = (r: Omit<Reading, "provider">): Reading => ({ provider: PROVIDER, ...defined(r) });
 
+// The overall reset (Unix s), else the retry delay counted from the response.
+const overallResetOf = (h: Headers, at: number): number | undefined =>
+  timeOf(h[`${PREFIX}reset`]) ?? timeOf(h["retry-after"], at);
+
+// A window's own reset; a used-up window without one takes the overall reset.
+// An allowed window without its own reset gives nothing.
 function windowReading(h: Headers, window: WindowId, at: number): Reading | undefined {
-  const resetAt = timeOf(h[`${PREFIX}${window}-reset`]);
+  const status = h[`${PREFIX}${window}-status`];
+  const utilization = numberOf(h[`${PREFIX}${window}-utilization`]);
+  const usedUp = status === "rejected" || (utilization ?? 0) >= 1;
+  const resetAt = timeOf(h[`${PREFIX}${window}-reset`]) ?? (usedUp ? overallResetOf(h, at) : undefined);
   if (resetAt === undefined) return undefined;
-  return reading({
-    window,
-    utilization: numberOf(h[`${PREFIX}${window}-utilization`]),
-    status: h[`${PREFIX}${window}-status`],
-    resetAt,
-    observedAt: at,
-  });
+  return reading({ window, utilization, status, resetAt, observedAt: at });
 }
 
 // representative-claim names the window that decided the overall status.
@@ -63,7 +66,7 @@ export function fromHeaders(h: Headers, at: number): FailureEvidence {
   // reset, else the retry delay counted from the response.
   const claim = claimOf(h[`${PREFIX}representative-claim`]);
   if (h[`${PREFIX}status`] === "rejected" && !readings.some(isExhausted) && claim !== undefined) {
-    const resetAt = timeOf(h[`${PREFIX}reset`]) ?? timeOf(h["retry-after"], at);
+    const resetAt = overallResetOf(h, at);
     if (resetAt !== undefined) readings.push(reading({ ...claim, status: "rejected", resetAt, observedAt: at }));
   }
   return { readings, decisive };
