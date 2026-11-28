@@ -28,6 +28,8 @@ type Failure = { status: number; headers: Readonly<Record<string, string>>; at: 
 export type SessionState = {
   /** The turn's last provider error response, until the next turn starts. */
   lastFailure?: Failure;
+  /** The failed entry a released hold resends through a continuation, if pi does not resend it itself. */
+  pending?: { entryId: string };
 };
 
 const STATES = new WeakMap<object, SessionState>();
@@ -98,7 +100,10 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     const { provider, model } = msg;
     const failure = st.lastFailure;
     const evidence = failure !== undefined && configured(a, provider) ? ADAPTERS[provider].fromHeaders(failure.headers, failure.at) : undefined;
-    if (!rateLimitLike({ status: failure?.status, decisive: evidence?.decisive ?? false, text: msg.errorMessage })) return;
+    if (!rateLimitLike({ status: failure?.status, decisive: evidence?.decisive ?? false, text: msg.errorMessage })) {
+      st.pending = undefined;
+      return;
+    }
     if (!configured(a, provider)) return;
     const m = ctx.modelRegistry.find(provider, model) ?? ctx.model;
     if (m === undefined || !ctx.modelRegistry.isUsingOAuth(m) || ctx.signal?.aborted) return;
@@ -112,11 +117,25 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     }
     if (evidence !== undefined) a.rt.observe(provider, evidence.readings);
     if (d.kind !== "wait") return;
-    await hold(a, { sessionId: a.sessionId, provider, model }, d.exhausted);
+    await hold(a, { sessionId: a.sessionId, provider, model }, d.exhausted, e.messageEntryId);
+  });
+
+  // An answer after the release: the run went on by itself.
+  pi.on("message_end", (e) => {
+    if (e.message.role === "assistant" && e.message.stopReason !== "error") st.pending = undefined;
+  });
+
+  // pi did not resend the released turn (a non-retryable text, retry off or
+  // its retries spent): drop the failed entry from the context and go on, once.
+  pi.on("agent_before_settle", (e) => {
+    const p = st.pending;
+    st.pending = undefined;
+    if (on === undefined || p === undefined || e.outcome !== "error") return;
+    return { entries: [...e.entries, { type: "context_edit", targetId: p.entryId, replacement: null }], continue: true };
   });
 
   // Waits in the runtime's queue until the coordinator releases this session.
-  async function hold(a: Active, who: Who, exhausted: Exhausted): Promise<void> {
+  async function hold(a: Active, who: Who, exhausted: Exhausted, entryId: string): Promise<void> {
     const waitId = deps.newId();
     const since = clock.now();
     const { window, scope, source } = exhausted;
@@ -129,6 +148,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     const now = clock.now();
     const { role, rearms, resetAt } = release;
     const end = { ...who, waitId, window, scope, resetAt, rearms, role, mode: "hold" as const, waitedMs: now - since };
+    if (release.outcome === "resumed") st.pending = { entryId };
     emit(a, endEvent(release.outcome === "resumed" ? { ...end, outcome: "resumed" } : { ...end, outcome: "cancelled", reason: release.reason }, now));
   }
 }
