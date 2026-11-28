@@ -231,6 +231,14 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     cancelCurrent("model-switch");
   });
 
+  // A warm cache is worth nothing while the window is used up: no request can
+  // use it before the reset.
+  pi.on("cache_warming_decision", (_e, ctx) => {
+    if (on === undefined) return;
+    const provider = ctx.model?.provider;
+    if (st.current !== undefined || (provider !== undefined && on.rt.armed(provider))) return { action: "stop" as const };
+  });
+
   pi.on("session_shutdown", () => {
     finalize("shutdown");
     cancelCurrent("shutdown");
