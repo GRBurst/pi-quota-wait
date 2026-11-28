@@ -58,6 +58,11 @@ test("evidence order table: a source wins exactly when the earlier ones are sile
   });
 });
 
+test("a rejected unified status that no window times is skip no-reset, not not-ours", () => {
+  const ev: Evidence = { lastKnown: [], failure: { decisive: true, rejected: true, readings: [] } };
+  assert.deepEqual(decide(ev, "anthropic", MODEL, NOW, SETTINGS), { kind: "skip", reason: "no-reset" });
+});
+
 test("a decisive failure with no reading is silent only when it carries no unified headers", () => {
   const ev: Evidence = { ...evidenceOf("episode"), failure: { decisive: false, readings: [] } };
   assert.equal(waitOf(decide(ev, "anthropic", MODEL, NOW, SETTINGS)).source, "episode");

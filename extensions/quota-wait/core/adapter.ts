@@ -6,7 +6,9 @@ import type { Reading } from "./windows.ts";
 
 // `decisive`: the response carried the provider's quota headers, so the
 // provider itself says whether this failure is a quota failure.
-export type FailureEvidence = { readings: Reading[]; decisive: boolean };
+// `rejected`: the provider's overall status says rejected (a quota failure whose
+// windows may still be untimed).
+export type FailureEvidence = { readings: Reading[]; decisive: boolean; rejected?: true };
 
 export interface Adapter {
   readonly provider: ProviderId;

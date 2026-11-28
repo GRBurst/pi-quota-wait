@@ -69,7 +69,8 @@ export function fromHeaders(h: Headers, at: number): FailureEvidence {
     const resetAt = overallResetOf(h, at);
     if (resetAt !== undefined) readings.push(reading({ ...claim, status: "rejected", resetAt, observedAt: at }));
   }
-  return { readings, decisive };
+  const rejected = h[`${PREFIX}status`] === "rejected";
+  return rejected ? { readings, decisive, rejected: true } : { readings, decisive };
 }
 
 // The usage endpoint's windows; the scoped ones bind only models of that family.

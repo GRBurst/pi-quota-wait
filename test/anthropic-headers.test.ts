@@ -40,9 +40,9 @@ test("claim only: the claims five_hour and seven_day carry no scope", () => {
   assert.equal("scope" in rejected("seven_day")[0]!, false);
 });
 
-test("claim only: an unknown claim yields no reading, but the failure is decisive", () => {
+test("claim only: an unknown claim yields no reading; the failure is decisive and rejected", () => {
   const e = fromHeaders({ [`${P}status`]: "rejected", [`${P}representative-claim`]: "weekly", [`${P}reset`]: "100" }, 0);
-  assert.deepEqual(e, { decisive: true, readings: [] });
+  assert.deepEqual(e, { decisive: true, rejected: true, readings: [] });
 });
 
 test("a rejected window without its own reset takes the unified reset, then retry-after (R12)", () => {

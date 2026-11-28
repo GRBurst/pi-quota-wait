@@ -45,7 +45,9 @@ export function decide(ev: Evidence, provider: string, model: string, now: numbe
 
   if (ev.failure?.decisive) {
     const b = binding(ofProvider(ev.failure.readings), model, now, FAILURE_THRESHOLD);
-    return b ? bounded(exhaustedFrom(b, "failure-headers")) : { kind: "not-ours" };
+    if (b) return bounded(exhaustedFrom(b, "failure-headers"));
+    // A rejection no reading times: a quota failure this build cannot wait for.
+    return ev.failure.rejected ? { kind: "skip", reason: "no-reset" } : { kind: "not-ours" };
   }
 
   const { episode } = ev;
