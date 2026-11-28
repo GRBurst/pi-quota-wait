@@ -8,9 +8,17 @@ import type { BranchEntry } from "../extensions/quota-wait/core/restart.ts";
 import { ABORT_GRACE_MS } from "../extensions/quota-wait/shell/session.ts";
 import { settle, START } from "./fake-clock.ts";
 import type { FakeSession } from "./fake-pi.ts";
-import { events, failTurn, kit, MODEL, open, RESET, settled, type Kit } from "./session-kit.ts";
+import { events, failTurn, HEADERS, kit, MODEL, open, RESET, settled, type Kit } from "./session-kit.ts";
 
 const iso = (ms: number): string => new Date(ms).toISOString();
+const HOUR = 60 * 60 * 1000;
+const secs = (ms: number): string => String(ms / 1000);
+/** The fixture with its 5h window rejected until `resetMs`. */
+const fiveHour = (resetMs: number): Record<string, string> => ({
+  ...HEADERS,
+  "anthropic-ratelimit-unified-5h-reset": secs(resetMs),
+  "anthropic-ratelimit-unified-reset": secs(resetMs),
+});
 const RECORD = "quota-wait-record";
 
 /** The conversation up to the failed turn, as pi has written it when turn_end fires. */
@@ -221,6 +229,47 @@ test("flag off ignores record", async () => {
   assert.deepEqual(events(s), []);
   assert.deepEqual(s.sent, []);
   await s.dispose();
+});
+
+/** A session of a fresh process on `branch`: it resumes at `reset`, not before. */
+async function resumesAt(branch: BranchEntry[], reset: number): Promise<void> {
+  const k = kit({ resumeAfterRestart: true });
+  const s = await open(k, { sessionId: "s3", branch });
+  await k.clock.advance(reset - START - 1);
+  assert.deepEqual(s.sent, [], "not before the reset");
+  await k.clock.advance(1);
+  assert.deepEqual(s.sent, [RESUME]);
+  await s.dispose();
+}
+
+// Another session fails with a later reset (`RESET + HOUR`): the episode re-arms.
+async function rearm(k: Kit): Promise<FakeSession> {
+  const other = await open(k, { sessionId: "s9" });
+  await failTurn(other, { headers: fiveHour(RESET + HOUR) });
+  return other;
+}
+
+test("rearm: a hold's record takes the new reset, a restart resumes at it", async () => {
+  const k = kit({ resumeAfterRestart: true });
+  const { s } = await holding(k);
+  const other = await rearm(k);
+  assert.deepEqual(records(s).at(-1), { v: 1, op: "open", waitId: "w1", provider: "anthropic", model: MODEL, window: "5h", resetAt: iso(RESET + HOUR), since: iso(START) });
+  assert.deepEqual(ops(s), ["open", "open"]);
+  await s.dispose("quit");
+  await other.dispose("quit");
+  await resumesAt([...s.branch], RESET + HOUR);
+});
+
+test("rearm: a restart waiter's record takes the new reset", async () => {
+  const branch = await quitDuringHold(kit({ resumeAfterRestart: true }));
+  const k = kit({ resumeAfterRestart: true });
+  const s = await open(k, { sessionId: "s2", branch });
+  await k.clock.advance(0);
+  const other = await rearm(k);
+  assert.deepEqual(records(s).at(-1), { v: 1, op: "open", waitId: "w1", provider: "anthropic", model: MODEL, window: "5h", resetAt: iso(RESET + HOUR), since: iso(START) });
+  await s.dispose("quit");
+  await other.dispose("quit");
+  await resumesAt([...s.branch], RESET + HOUR);
 });
 
 test("esc never resumes", async () => {

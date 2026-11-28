@@ -11,7 +11,7 @@ import { ADAPTERS } from "../core/adapter.ts";
 import { rateLimitLike } from "../core/classify.ts";
 import { decide, type Evidence } from "../core/decide.ts";
 import { CHANNEL, endEvent, skipEvent, startEvent, type CancelReason, type Mode, type QuotaWaitEvent, type SkipReason } from "../core/events.ts";
-import { isChildSessionFile, openRecord, restartDecision, type BranchEntry } from "../core/restart.ts";
+import { isChildSessionFile, openRecord, restartDecision, type BranchEntry, type RecordData } from "../core/restart.ts";
 import type { Parsed, ProviderId, Settings } from "../core/settings.ts";
 import { episodeKey, type Exhausted } from "../core/windows.ts";
 import { processDeps, runtime, settingsOnce, type ProcessDeps, type Runtime } from "./process.ts";
@@ -71,6 +71,7 @@ export type SessionState = {
 };
 
 type EndFields = Omit<Parameters<typeof endEvent>[0], "outcome" | "reason">;
+type OpenData = Extract<RecordData, { op: "open" }>;
 
 const STATES = new WeakMap<object, SessionState>();
 
@@ -203,7 +204,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     ctx: ExtensionContext,
     who: Who,
     exhausted: Exhausted,
-    w: { mode: "hold"; entryId: string } | { mode: "restart"; record: string },
+    w: { mode: "hold"; entryId: string } | { mode: "restart"; record: OpenData },
   ): Promise<void> {
     const signal = w.mode === "hold" ? ctx.signal : undefined;
     const waitId = deps.newId();
@@ -211,7 +212,9 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     const { window, scope, source } = exhausted;
     const key = episodeKey(exhausted);
     const head = st.leadOf === key;
-    // The record this wait closes at its end: the one a restart resumes, or the hold's own from its start.
+    // The record this wait closes at its end: the one a restart resumes, or the
+    // hold's own from its start. A re-arm appends it again with the new reset:
+    // a restart reads the last one.
     let record = w.mode === "restart" ? w.record : undefined;
     let shown: Shown | undefined;
     let abortAt: number | undefined;
@@ -223,12 +226,15 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     st.current = { waitId, mode: w.mode };
     const release = await a.rt.join({ ...who, waitId, mode: w.mode, exhausted, head }, (wake) => {
       const view = { provider: who.provider, window, resetAt: wake.resetAt, wakeAt: wake.wakeAt, now: clock.now(), mode: w.mode };
-      if (shown !== undefined) return shown.update(view);
+      if (shown !== undefined) {
+        if (record !== undefined) appendOpen(pi, (record = { ...record, resetAt: iso(wake.resetAt) }));
+        return shown.update(view);
+      }
       emit(a, startEvent({ ...who, waitId, window, scope, resetAt: wake.resetAt, wakeAt: wake.wakeAt, source, role: wake.role, mode: w.mode }, since));
       if (w.mode === "hold" && recording(a)) {
         const { provider, model } = who;
-        appendOpen(pi, { v: 1, op: "open", waitId, provider, model, window, ...(scope === undefined ? {} : { scope }), resetAt: iso(wake.resetAt), since: iso(since) });
-        record = waitId;
+        record = { v: 1, op: "open", waitId, provider, model, window, ...(scope === undefined ? {} : { scope }), resetAt: iso(wake.resetAt), since: iso(since) };
+        appendOpen(pi, record);
       }
       shown = showWait(ctx, a.isChild, view, deps.stderr);
     });
@@ -240,11 +246,11 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     const end: EndFields = { ...who, waitId, window, scope, resetAt, rearms, role, mode: w.mode, waitedMs: at - since };
     if (release.outcome === "resumed") {
       st.leadOf = role === "lead" ? key : undefined;
-      resumed(a, end, record, at, w);
-    } else if (release.reason === "abort") st.deferred = { end, at, record };
+      resumed(a, end, record?.waitId, at, w);
+    } else if (release.reason === "abort") st.deferred = { end, at, record: record?.waitId };
     else {
       if (w.mode === "hold" && (release.reason === "command" || release.reason === "model-switch")) st.cancelledThisRun = true;
-      if (record !== undefined && release.reason !== "shutdown") appendClose(pi, record);
+      if (record !== undefined && release.reason !== "shutdown") appendClose(pi, record.waitId);
       emit(a, endEvent({ ...end, outcome: "cancelled", reason: release.reason }, at));
     }
   }
@@ -272,7 +278,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     const who = { sessionId: a.sessionId, provider: record.provider, model: record.model };
     const timer = clock.setTimeout(() => {
       st.restart = undefined;
-      if (d.kind === "wait") return void wait(a, ctx, who, d.exhausted, { mode: "restart", record: record.waitId });
+      if (d.kind === "wait") return void wait(a, ctx, who, d.exhausted, { mode: "restart", record });
       const at = clock.now();
       const { window, scope } = record;
       const resetAt = Date.parse(record.resetAt);
