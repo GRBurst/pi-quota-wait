@@ -4,7 +4,7 @@
 // included, shares them through globalThis.
 import type { ActiveWait, CancelReason, Mode, QuotaWaitEvent, QuotaWaitRegistryV1, Role } from "../core/events.ts";
 import { evidenceEpisode, initial, isArmed, reduce, type CoordState, type Effect, type Episode, type Input } from "../core/coordinator.ts";
-import type { Settings } from "../core/settings.ts";
+import { parseSettings, type Parsed, type Settings } from "../core/settings.ts";
 import { episodeKey, type Exhausted, type Reading } from "../core/windows.ts";
 
 export type Clock = {
@@ -191,7 +191,7 @@ export function createRuntime(deps: ProcessDeps, settings: Settings): Runtime {
   };
 }
 
-type Internal = { runtime?: Runtime };
+type Internal = { settings?: Parsed; runtime?: Runtime };
 const shared = globalThis as { __quotaWait_internal_v1?: Internal; __quotaWait_v1?: QuotaWaitRegistryV1 };
 const internal = (): Internal => (shared.__quotaWait_internal_v1 ??= {});
 
@@ -202,4 +202,24 @@ export function runtime(deps: ProcessDeps, settings: Settings): Runtime {
   own.runtime ??= createRuntime(deps, settings);
   shared.__quotaWait_v1 ??= own.runtime.registry;
   return own.runtime;
+}
+
+const describe = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+// `<agentDir>/quota-wait/settings.json`, read once per process: a change applies
+// after a restart of pi, not after a reload. A file that cannot be read or
+// parsed, or that the parser refuses, leaves quota-wait off with one warning.
+export function settingsOnce(deps: ProcessDeps, warn: (msg: string) => void): Parsed {
+  const own = internal();
+  if (own.settings !== undefined) return own.settings;
+  let parsed: Parsed;
+  try {
+    const text = deps.readFile(`${deps.agentDir}/quota-wait/settings.json`);
+    parsed = parseSettings(text === undefined ? undefined : JSON.parse(text));
+  } catch (err) {
+    parsed = { ok: false, reason: describe(err) };
+  }
+  own.settings = parsed;
+  if (!parsed.ok) warn(`quota-wait: settings ignored: ${parsed.reason}`);
+  return parsed;
 }
