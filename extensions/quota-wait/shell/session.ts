@@ -239,8 +239,35 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     if (st.current !== undefined || (provider !== undefined && on.rt.armed(provider))) return { action: "stop" as const };
   });
 
+  pi.registerCommand("quota-wait", {
+    description: "Show the waits for a provider's quota window; 'cancel' ends them all",
+    handler: async (args, ctx) => {
+      const say = (m: string): void => ctx.ui.notify(m, "info");
+      if (on === undefined) return say("quota-wait: off (enable it in quota-wait/settings.json of the agent dir)");
+      if (args.trim() === "cancel") {
+        const count = on.rt.cancelAll("command");
+        return say(`quota-wait: cancelled ${count} wait${count === 1 ? "" : "s"}`);
+      }
+      say(statusReport(on.rt));
+    },
+  });
+
   pi.on("session_shutdown", () => {
     finalize("shutdown");
     cancelCurrent("shutdown");
   });
+}
+
+const iso = (ms: number): string => new Date(ms).toISOString();
+const scoped = (x: { window: string; scope?: string }): string => (x.scope === undefined ? x.window : `${x.window} ${x.scope}`);
+
+// The process's waits and its armed episodes, one line each.
+function statusReport(rt: Runtime): string {
+  const waits = rt.registry.waits().map((w) => `  ${w.sessionId} ${w.provider} ${scoped(w)} reset ${w.resetAt} wake ${w.wakeAt} ${w.role} ${w.mode}`);
+  const armed = rt
+    .episodes()
+    .filter((ep) => ep.phase !== "open")
+    .map((ep) => `  ${ep.exhausted.provider} ${scoped(ep.exhausted)} ${ep.phase === "armed" ? "armed" : "armed (lead out)"} reset ${iso(ep.exhausted.resetAt)} wake ${iso(ep.wakeAt)}, ${ep.queue.length} queued`);
+  if (waits.length === 0 && armed.length === 0) return "quota-wait: nothing waiting";
+  return [`quota-wait: ${waits.length} wait${waits.length === 1 ? "" : "s"}`, ...waits, ...(armed.length > 0 ? ["episodes:", ...armed] : [])].join("\n");
 }
