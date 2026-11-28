@@ -53,7 +53,7 @@ type Failure = { status: number; headers: Readonly<Record<string, string>>; at: 
 export type SessionState = {
   /** The turn's last provider error response, until the next turn starts. */
   lastFailure?: Failure;
-  /** The failed entry a released hold resends through a continuation, if pi does not resend it itself. */
+  /** The failed entry a released hold resends through a continuation, if pi does not resend it itself; every later failed turn clears it. */
   pending?: { entryId: string };
   /** The wait this session is in. */
   current?: { waitId: string; mode: Mode };
@@ -137,13 +137,12 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     const a = on;
     const msg = e.message;
     if (a === undefined || msg.role !== "assistant" || msg.stopReason !== "error") return;
+    // The resend failed: only a release of this failure resends it again.
+    st.pending = undefined;
     const { provider, model } = msg;
     const failure = st.lastFailure;
     const evidence = failure !== undefined && configured(a, provider) ? ADAPTERS[provider].fromHeaders(failure.headers, failure.at) : undefined;
-    if (!rateLimitLike({ status: failure?.status, decisive: evidence?.decisive ?? false, text: msg.errorMessage })) {
-      st.pending = undefined;
-      return;
-    }
+    if (!rateLimitLike({ status: failure?.status, decisive: evidence?.decisive ?? false, text: msg.errorMessage })) return;
     if (!configured(a, provider)) return;
     const m = ctx.modelRegistry.find(provider, model) ?? ctx.model;
     if (m === undefined || !ctx.modelRegistry.isUsingOAuth(m) || ctx.signal?.aborted) return;
