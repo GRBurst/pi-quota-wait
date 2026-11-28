@@ -41,7 +41,12 @@ export function kit(over: Partial<Settings> = {}, o: { seed?: number; settings?:
     },
   };
   const published: QuotaWaitEvent[] = [];
-  rt.registry.subscribe((e) => published.push(e));
+  /** The clock's time when each published event arrived. */
+  const publishedAt: number[] = [];
+  rt.registry.subscribe((e) => {
+    published.push(e);
+    publishedAt.push(clock.now());
+  });
   const stderr: string[] = [];
   let n = 0;
   const deps: SessionDeps = {
@@ -51,7 +56,7 @@ export function kit(over: Partial<Settings> = {}, o: { seed?: number; settings?:
     stderr: (l) => void stderr.push(l),
     newId: () => `w${++n}`,
   };
-  return { clock, settings, rt, deps, fetches, successes, published, stderr };
+  return { clock, settings, rt, deps, fetches, successes, published, publishedAt, stderr };
 }
 
 /** A session installed on the kit's runtime, its session_start fired. */

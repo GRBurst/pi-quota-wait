@@ -7,11 +7,15 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { ADAPTERS } from "../core/adapter.ts";
 import { rateLimitLike } from "../core/classify.ts";
 import { decide, type Evidence } from "../core/decide.ts";
-import { CHANNEL, endEvent, startEvent, type QuotaWaitEvent } from "../core/events.ts";
+import { CHANNEL, endEvent, startEvent, type CancelReason, type Mode, type QuotaWaitEvent } from "../core/events.ts";
 import { isChildSessionFile } from "../core/restart.ts";
 import type { Parsed, ProviderId, Settings } from "../core/settings.ts";
 import type { Exhausted } from "../core/windows.ts";
 import type { ProcessDeps, Runtime } from "./process.ts";
+
+// An aborted hold ends as "abort" this long after its run settled, unless a
+// shutdown (a quit: pi aborts before every teardown) or a user action comes first.
+export const ABORT_GRACE_MS = 2000;
 
 export type SessionDeps = {
   process: ProcessDeps;
@@ -30,7 +34,13 @@ export type SessionState = {
   lastFailure?: Failure;
   /** The failed entry a released hold resends through a continuation, if pi does not resend it itself. */
   pending?: { entryId: string };
+  /** The wait this session is in. */
+  current?: { waitId: string; mode: Mode };
+  /** An aborted hold whose end waits to learn whether the abort was a quit (see ABORT_GRACE_MS). */
+  deferred?: { end: EndFields; at: number; timer?: unknown };
 };
+
+type EndFields = Omit<Parameters<typeof endEvent>[0], "outcome" | "reason">;
 
 const STATES = new WeakMap<object, SessionState>();
 
@@ -116,8 +126,8 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
       d = decide({ ...ev, probe: probed === "failed" ? { failed: true } : { readings: probed } }, provider, model, clock.now(), a.settings);
     }
     if (evidence !== undefined) a.rt.observe(provider, evidence.readings);
-    if (d.kind !== "wait") return;
-    await hold(a, { sessionId: a.sessionId, provider, model }, d.exhausted, e.messageEntryId);
+    if (d.kind !== "wait" || ctx.signal?.aborted) return;
+    await hold(a, { sessionId: a.sessionId, provider, model }, d.exhausted, e.messageEntryId, ctx.signal);
   });
 
   // An answer after the release: the run went on by itself.
@@ -135,20 +145,66 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
   });
 
   // Waits in the runtime's queue until the coordinator releases this session.
-  async function hold(a: Active, who: Who, exhausted: Exhausted, entryId: string): Promise<void> {
+  // An abort (Esc, or the abort before any teardown) resolves the hold at
+  // once; its end is deferred until finalize tells which it was.
+  async function hold(a: Active, who: Who, exhausted: Exhausted, entryId: string, signal: AbortSignal | undefined): Promise<void> {
     const waitId = deps.newId();
     const since = clock.now();
     const { window, scope, source } = exhausted;
     let started = false;
+    let abortAt: number | undefined;
+    const onAbort = (): void => {
+      abortAt = clock.now();
+      a.rt.cancel(waitId, "abort");
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    st.current = { waitId, mode: "hold" };
     const release = await a.rt.join({ ...who, waitId, mode: "hold", exhausted }, (w) => {
       if (started) return;
       started = true;
       emit(a, startEvent({ ...who, waitId, window, scope, resetAt: w.resetAt, wakeAt: w.wakeAt, source, role: w.role, mode: "hold" }, since));
     });
-    const now = clock.now();
+    signal?.removeEventListener("abort", onAbort);
+    st.current = undefined;
+    const at = abortAt ?? clock.now();
     const { role, rearms, resetAt } = release;
-    const end = { ...who, waitId, window, scope, resetAt, rearms, role, mode: "hold" as const, waitedMs: now - since };
-    if (release.outcome === "resumed") st.pending = { entryId };
-    emit(a, endEvent(release.outcome === "resumed" ? { ...end, outcome: "resumed" } : { ...end, outcome: "cancelled", reason: release.reason }, now));
+    const end: EndFields = { ...who, waitId, window, scope, resetAt, rearms, role, mode: "hold", waitedMs: at - since };
+    if (release.outcome === "resumed") {
+      st.pending = { entryId };
+      emit(a, endEvent({ ...end, outcome: "resumed" }, at));
+    } else if (release.reason === "abort") st.deferred = { end, at };
+    else emit(a, endEvent({ ...end, outcome: "cancelled", reason: release.reason }, at));
   }
+
+  // The deferred end of an aborted hold, once: "shutdown" for a quit, "abort" for an Esc.
+  function finalize(reason: "abort" | "shutdown"): void {
+    const d = st.deferred;
+    if (d === undefined || on === undefined) return;
+    st.deferred = undefined;
+    if (d.timer !== undefined) clock.clearTimeout(d.timer);
+    emit(on, endEvent({ ...d.end, outcome: "cancelled", reason }, d.at));
+  }
+
+  const cancelCurrent = (reason: CancelReason): void => {
+    if (on !== undefined && st.current !== undefined) on.rt.cancel(st.current.waitId, reason);
+  };
+
+  pi.on("agent_settled", () => {
+    const d = st.deferred;
+    if (d !== undefined && d.timer === undefined) d.timer = clock.setTimeout(() => finalize("abort"), ABORT_GRACE_MS);
+  });
+
+  // A user action after an abort: it was an Esc.
+  pi.on("input", () => void finalize("abort"));
+  pi.on("before_agent_start", () => void finalize("abort"));
+
+  pi.on("model_select", () => {
+    finalize("abort");
+    cancelCurrent("model-switch");
+  });
+
+  pi.on("session_shutdown", () => {
+    finalize("shutdown");
+    cancelCurrent("shutdown");
+  });
 }
