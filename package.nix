@@ -13,7 +13,7 @@ in
     inherit (manifest) version;
     src = lib.fileset.toSource {
       root = ./.;
-      fileset = lib.fileset.unions [./package.json ./extensions ./test ./NOTICE ./LICENSE];
+      fileset = lib.fileset.unions [./package.json ./extensions ./test ./NOTICE ./LICENSE ./AGENTS.md];
     };
     nativeBuildInputs = [nodejs];
     dontBuild = true;

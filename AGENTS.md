@@ -2,9 +2,10 @@
 
 A pi extension (TypeScript, run uncompiled by pi) that turns an exhausted
 subscription quota window into a timed pause and resume. Layout: a pure core
-(`extensions/quota-wait/core/`: no I/O, no clock, no pi values) and, later, an
-imperative shell and the pi hooks next to it. Markdown lives under `docs/`,
-except this file and `README.md`.
+(`extensions/quota-wait/core/`: no I/O, no clock, no pi values), an imperative
+shell around it (`extensions/quota-wait/shell/`) and the entry point
+`extensions/quota-wait/index.ts`. Markdown lives under `docs/`, except this
+file and `README.md`.
 
 ## Layout
 
@@ -20,6 +21,21 @@ The pure core, `extensions/quota-wait/core/` (tests in `test/`, one file per mod
 | `decide.ts` | wait, skip, probe or not ours, from the evidence chain |
 | `coordinator.ts` | the reducer for many sessions waiting for one reset (episodes: armed, lead-out, open) |
 | `restart.ts` | the open-record rule and the restart decision |
+| `runtime-guard.ts` | the single-copy guard, a copy of pi-economics' token-meter guard; not pure (it warns through `console` and keeps a set on `globalThis`) |
+
+The shell, `extensions/quota-wait/shell/` (tests in `test/`: `runtime.test.ts`,
+`settings-once.test.ts`, `probe.test.ts`, `ui.test.ts`, `session-*.test.ts`):
+
+| Module | Holds |
+|---|---|
+| `process.ts` | the process's side, shared through `globalThis`: the runtime (the coordinator with a clock and timers, the last readings, the registry) and the settings, read once |
+| `session.ts` | one session's hooks: the feed, the hold, the continuation, cancellation, skips, warming, the command, restart |
+| `probe.ts` | the usage request |
+| `record.ts` | the restart records (session entries) |
+| `ui.ts` | what a waiting session shows, per mode |
+
+`index.ts` installs a session inside the single-copy guard, at `session_start`
+(`test/guard.test.ts` loads it as pi does).
 
 ## Commands
 
@@ -29,7 +45,9 @@ If a sandbox denies `~/.cache/nix`, point `XDG_CACHE_HOME` and
 The flake is read through git, so Nix sees only files in the index:
 `git add` a new file before building.
 
-Unit tests while developing (Node 22.6 or later):
+Unit tests while developing (Node 22.15 or later: `test/guard.test.ts` uses
+`module.registerHooks`; pi 1.6.1 itself needs 22.19, and the checks run
+nixpkgs' `nodejs`, 24.x):
 
     node --test --experimental-strip-types test/*.test.ts
 
@@ -74,7 +92,10 @@ the hash a build with `lib.fakeHash` reports.
 - Tests first: every change starts with a failing check; a new check is seen red once.
 - The core imports nothing at runtime but relative paths, and reads no clock,
   randomness, process, timer or fetch (`test/imports.test.ts` checks both,
-  for every file under `core/`, adapters included);
+  for every file under `core/`, adapters included, but `runtime-guard.ts`: the
+  shell's guard, kept under `core/` like the other components' copies;
+  its line `const CHANNEL = "pi-economics:claim:v1";` is their shared wire
+  protocol, never change it);
   `core/settings.ts` and `core/events.ts` import nothing at all (pi-setup runs
   the settings parser with bare node, consumers copy the event types). Only
   `index.ts` imports a value from pi; every other file uses `import type`.
