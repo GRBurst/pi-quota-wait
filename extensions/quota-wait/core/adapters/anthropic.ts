@@ -1,5 +1,5 @@
 // Anthropic: the rate-limit headers of a failed response (prefix
-// `anthropic-ratelimit-unified-`, keys lowercase as pi hands them over; resets
+// `anthropic-ratelimit-unified-`, header names are case-insensitive, read lowercase; resets
 // are Unix seconds, utilization a fraction) and the usage endpoint's payload
 // (percent, ISO resets). The payload reading adapts @tmustier/pi-session-hud
 // 0.9.0's subscription-usage.ts (MIT, see NOTICE).
@@ -68,11 +68,11 @@ export function fromHeaders(raw: Headers, at: number): FailureEvidence {
   // A rejection no window shows: take the claimed window, with the overall
   // reset, else the retry delay counted from the response.
   const claim = claimOf(h[`${PREFIX}representative-claim`]);
-  if (h[`${PREFIX}status`] === "rejected" && !readings.some((r) => isExhausted(r, 1)) && claim !== undefined) {
+  const rejected = h[`${PREFIX}status`] === "rejected";
+  if (rejected && !readings.some((r) => isExhausted(r, 1)) && claim !== undefined) {
     const resetAt = overallResetOf(h, at);
     if (resetAt !== undefined) readings.push(reading({ ...claim, status: "rejected", resetAt, observedAt: at }));
   }
-  const rejected = h[`${PREFIX}status`] === "rejected";
   return rejected ? { readings, decisive, rejected: true } : { readings, decisive };
 }
 

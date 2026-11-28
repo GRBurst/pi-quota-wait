@@ -60,7 +60,20 @@ const codeOf = (source: string): string =>
     .split("\n")
     .map((line) => line.replace(/\/\/.*$/, ""))
     .join("\n");
-const IMPURE = ["Date.now(", "new Date()", "Math.random", "setTimeout", "process.", "globalThis", "fetch("];
+const IMPURE = [
+  "Date.now(",
+  "new Date()",
+  "performance.",
+  "Math.random",
+  "crypto",
+  "setTimeout",
+  "setInterval",
+  "setImmediate",
+  "queueMicrotask",
+  "process",
+  "globalThis",
+  "fetch(",
+];
 
 test("the core is pure: relative runtime imports; no clock, randomness, process, timers or fetch", () => {
   const files = sourcesUnder(core(""));

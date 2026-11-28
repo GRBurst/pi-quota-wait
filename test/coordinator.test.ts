@@ -112,6 +112,7 @@ test("a lead-out episode is no evidence, though it is still armed", () => {
   let s = step(initial, join(0, 1, 100_000, 7)).s;
   s = step(s, { t: "tick", at: 105_007 }).s;
   assert.equal(s.episodes[KEY]?.phase, "lead-out");
+  // The phase filter is what excludes it: the reset is already past at this clock.
   assert.equal(evidenceEpisode(s, "anthropic", OPUS, 105_007), undefined);
   assert.equal(isArmed(s, "anthropic"), true);
 });
@@ -147,6 +148,8 @@ const released = (fx: readonly Effect[]) => releases(fx).map((r) => [r.waitId, r
 
 test("a reset at most a second later is the same reset: no re-arm", () => {
   const first = step(initial, join(0, 1, 100_000, 7)).s;
+  const exact = step(first, join(700, 2, 101_000, 9));
+  assert.deepEqual(exact.fx.filter((e) => e.e === "rearmed"), [], "exactly one second later is still the same");
   const same = step(first, join(700, 2, 100_700, 9));
   assert.deepEqual(same.fx.filter((e) => e.e === "rearmed"), []);
   assert.equal(same.s.episodes[KEY]?.wakeAt, 105_007);
