@@ -2,10 +2,12 @@
 // with a clock and timers, the last readings seen, the process registry) and
 // the settings, read once. Every session of the process, children and reloads
 // included, shares them through globalThis.
+import { ADAPTERS } from "../core/adapter.ts";
 import type { ActiveWait, CancelReason, Mode, QuotaWaitEvent, QuotaWaitRegistryV1, Role } from "../core/events.ts";
 import { evidenceEpisode, initial, isArmed, reduce, type CoordState, type Effect, type Episode, type Input } from "../core/coordinator.ts";
-import { parseSettings, type Parsed, type Settings } from "../core/settings.ts";
+import { parseSettings, type Parsed, type ProviderId, type Settings } from "../core/settings.ts";
 import { episodeKey, type Exhausted, type Reading } from "../core/windows.ts";
+import { probeUsage } from "./probe.ts";
 
 export type Clock = {
   now(): number;
@@ -48,6 +50,8 @@ export interface Runtime {
   /** Resolves that join as cancelled; waits() drops it at once. */
   cancel(waitId: string, reason: CancelReason): void;
   cancelAll(reason: "command"): number;
+  /** The usage endpoint, single-flight per provider: a probe started at or after `after` is shared. */
+  probe(provider: ProviderId, after: number, token: () => Promise<string | undefined>): Promise<readonly Reading[] | "failed">;
   /** To every registry subscriber, synchronously, each isolated from the others. */
   publish(e: QuotaWaitEvent): void;
 }
@@ -88,6 +92,7 @@ export function createRuntime(deps: ProcessDeps, settings: Settings): Runtime {
   const waiters = new Map<string, Waiter>();
   const readings = new Map<string, Map<string, Reading>>();
   const subscribers = new Set<(e: QuotaWaitEvent) => void>();
+  const probes = new Map<string, { startedAt: number; result: Promise<readonly Reading[] | "failed"> }>();
 
   const schedule = (at: number | undefined): void => {
     if (timer !== undefined) clock.clearTimeout(timer);
@@ -178,6 +183,20 @@ export function createRuntime(deps: ProcessDeps, settings: Settings): Runtime {
       const ids = [...waiters.keys()];
       ids.forEach((id) => cancel(id, reason));
       return ids.length;
+    },
+    probe(provider, after, token) {
+      const inFlight = probes.get(provider);
+      if (inFlight !== undefined && inFlight.startedAt >= after) return inFlight.result;
+      const startedAt = clock.now();
+      const ask = async (): Promise<readonly Reading[] | "failed"> => {
+        const t = await token();
+        return t ? probeUsage(ADAPTERS[provider], t, deps.fetch, clock.now(), { clock }) : "failed";
+      };
+      const result = ask().catch((): "failed" => "failed");
+      const entry = { startedAt, result };
+      probes.set(provider, entry);
+      void result.then(() => probes.get(provider) === entry && probes.delete(provider));
+      return result;
     },
     publish(e) {
       for (const fn of [...subscribers]) {
