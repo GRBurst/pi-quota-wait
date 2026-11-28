@@ -70,7 +70,9 @@ the hash a build with `lib.fakeHash` reports.
 ## Rules
 
 - Tests first: every change starts with a failing check; a new check is seen red once.
-- The core imports nothing at runtime beyond `node:*` and relative paths;
+- The core imports nothing at runtime but relative paths, and reads no clock,
+  randomness, process, timer or fetch (`test/imports.test.ts` checks both,
+  for every file under `core/`, adapters included);
   `core/settings.ts` and `core/events.ts` import nothing at all (pi-setup runs
   the settings parser with bare node, consumers copy the event types). Only
   `index.ts` imports a value from pi; every other file uses `import type`.

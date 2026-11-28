@@ -52,3 +52,25 @@ test("every source imports only node:*, relative paths or pi", () => {
     }
   }
 });
+
+// Code only: block and line comments are dropped before the word scan.
+const codeOf = (source: string): string =>
+  source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .split("\n")
+    .map((line) => line.replace(/\/\/.*$/, ""))
+    .join("\n");
+const IMPURE = ["Date.now(", "new Date()", "Math.random", "setTimeout", "process.", "globalThis", "fetch("];
+
+test("the core is pure: relative runtime imports; no clock, randomness, process, timers or fetch", () => {
+  const files = sourcesUnder(core(""));
+  assert.ok(files.length >= 9, "the core's modules, adapters included");
+  for (const file of files) {
+    const source = readFileSync(file, "utf8");
+    for (const specifier of runtimeLoads(source)) {
+      assert.ok(specifier.startsWith("./") || specifier.startsWith("../"), `${file} imports ${specifier} at runtime`);
+    }
+    const code = codeOf(source);
+    for (const word of IMPURE) assert.equal(code.includes(word), false, `${file} uses ${word}`);
+  }
+});
