@@ -12,6 +12,7 @@ import { isChildSessionFile } from "../core/restart.ts";
 import type { Parsed, ProviderId, Settings } from "../core/settings.ts";
 import { episodeKey, type Exhausted } from "../core/windows.ts";
 import type { ProcessDeps, Runtime } from "./process.ts";
+import { showWait, type Shown } from "./ui.ts";
 
 // An aborted hold ends as "abort" this long after its run settled, unless a
 // shutdown (a quit: pi aborts before every teardown) or a user action comes first.
@@ -137,7 +138,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     if (d.kind !== "wait" || ctx.signal?.aborted) return;
     if (st.waitsThisRun >= a.settings.maxWaitsPerRun) return skip(a, who, "loop");
     st.waitsThisRun++;
-    await hold(a, who, d.exhausted, e.messageEntryId, ctx.signal);
+    await hold(a, ctx, who, d.exhausted, e.messageEntryId);
   });
 
   // pi goes on with the failure; at most one skip per run and reason.
@@ -165,14 +166,15 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
   // Waits in the runtime's queue until the coordinator releases this session.
   // An abort (Esc, or the abort before any teardown) resolves the hold at
   // once; its end is deferred until finalize tells which it was.
-  async function hold(a: Active, who: Who, exhausted: Exhausted, entryId: string, signal: AbortSignal | undefined): Promise<void> {
+  async function hold(a: Active, ctx: ExtensionContext, who: Who, exhausted: Exhausted, entryId: string): Promise<void> {
+    const signal = ctx.signal;
     finalize("abort"); // the session went on after an abort: it was an Esc
     const waitId = deps.newId();
     const since = clock.now();
     const { window, scope, source } = exhausted;
     const key = episodeKey(exhausted);
     const head = st.leadOf === key;
-    let started = false;
+    let shown: Shown | undefined;
     let abortAt: number | undefined;
     const onAbort = (): void => {
       abortAt = clock.now();
@@ -181,10 +183,12 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     signal?.addEventListener("abort", onAbort, { once: true });
     st.current = { waitId, mode: "hold" };
     const release = await a.rt.join({ ...who, waitId, mode: "hold", exhausted, head }, (w) => {
-      if (started) return;
-      started = true;
+      const view = { provider: who.provider, window, resetAt: w.resetAt, wakeAt: w.wakeAt, now: clock.now(), mode: "hold" as const };
+      if (shown !== undefined) return shown.update(view);
       emit(a, startEvent({ ...who, waitId, window, scope, resetAt: w.resetAt, wakeAt: w.wakeAt, source, role: w.role, mode: "hold" }, since));
+      shown = showWait(ctx, a.isChild, view, deps.stderr);
     });
+    shown?.clear(release.outcome);
     signal?.removeEventListener("abort", onAbort);
     st.current = undefined;
     const at = abortAt ?? clock.now();
