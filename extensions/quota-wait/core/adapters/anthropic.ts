@@ -5,7 +5,7 @@
 // 0.9.0's subscription-usage.ts (MIT, see NOTICE).
 import type { Adapter, FailureEvidence } from "../adapter.ts";
 import type { WindowId } from "../events.ts";
-import type { Reading } from "../windows.ts";
+import { isExhausted, type Reading } from "../windows.ts";
 
 const PROVIDER = "anthropic";
 const PREFIX = "anthropic-ratelimit-unified-";
@@ -45,7 +45,7 @@ const overallResetOf = (h: Headers, at: number): number | undefined =>
 function windowReading(h: Headers, window: WindowId, at: number): Reading | undefined {
   const status = h[`${PREFIX}${window}-status`];
   const utilization = numberOf(h[`${PREFIX}${window}-utilization`]);
-  const usedUp = status === "rejected" || (utilization ?? 0) >= 1;
+  const usedUp = isExhausted({ status, utilization }, 1);
   const resetAt = timeOf(h[`${PREFIX}${window}-reset`]) ?? (usedUp ? overallResetOf(h, at) : undefined);
   if (resetAt === undefined) return undefined;
   return reading({ window, utilization, status, resetAt, observedAt: at });
@@ -59,8 +59,6 @@ function claimOf(raw: string | undefined): { window: WindowId; scope?: string } 
   return family === "" ? undefined : { window: "7d", scope: family.toLowerCase() };
 }
 
-const isExhausted = (r: Reading): boolean => r.status === "rejected" || (r.utilization ?? 0) >= 1;
-
 // Header names are case-insensitive (HTTP); the adapter reads them lowercase.
 export function fromHeaders(raw: Headers, at: number): FailureEvidence {
   const h: Headers = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k.toLowerCase(), v]));
@@ -70,7 +68,7 @@ export function fromHeaders(raw: Headers, at: number): FailureEvidence {
   // A rejection no window shows: take the claimed window, with the overall
   // reset, else the retry delay counted from the response.
   const claim = claimOf(h[`${PREFIX}representative-claim`]);
-  if (h[`${PREFIX}status`] === "rejected" && !readings.some(isExhausted) && claim !== undefined) {
+  if (h[`${PREFIX}status`] === "rejected" && !readings.some((r) => isExhausted(r, 1)) && claim !== undefined) {
     const resetAt = overallResetOf(h, at);
     if (resetAt !== undefined) readings.push(reading({ ...claim, status: "rejected", resetAt, observedAt: at }));
   }

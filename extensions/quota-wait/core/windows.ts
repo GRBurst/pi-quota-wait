@@ -25,7 +25,8 @@ export const episodeKey = (e: { provider: string; window: WindowId; scope?: stri
 export const appliesTo = (scope: string | undefined, model: string): boolean =>
   !scope || model.toLowerCase().includes(scope);
 
-const isExhausted = (r: Reading, threshold: number): boolean =>
+// Used up: rejected, or a utilization (a fraction) at the threshold.
+export const isExhausted = (r: Pick<Reading, "status" | "utilization">, threshold: number): boolean =>
   r.status === "rejected" || (r.utilization ?? 0) >= threshold;
 
 // The window to wait for: of the applicable readings that are used up and

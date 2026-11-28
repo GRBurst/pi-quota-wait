@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appliesTo, binding, episodeKey, type Reading } from "../extensions/quota-wait/core/windows.ts";
+import { appliesTo, binding, episodeKey, isExhausted, type Reading } from "../extensions/quota-wait/core/windows.ts";
 import type { WindowId } from "../extensions/quota-wait/core/events.ts";
 import { mulberry32 } from "./prng.ts";
 
@@ -103,4 +103,12 @@ test("latest reset binds (property)", () => {
       assert.equal(got.resetAt, Math.max(...eligible.map((r) => r.resetAt)), `seed ${seed}`);
     }
   }
+});
+
+test("isExhausted: rejected, or utilization at the threshold (one definition, L6)", () => {
+  const r = (o: Partial<Reading>): Reading => ({ provider: "anthropic", window: "5h", resetAt: 1, observedAt: 0, ...o });
+  assert.equal(isExhausted(r({ status: "rejected" }), 1), true);
+  assert.equal(isExhausted(r({ status: "allowed", utilization: 1 }), 1), true);
+  assert.equal(isExhausted(r({ status: "allowed", utilization: 0.99 }), 1), false);
+  assert.equal(isExhausted(r({ utilization: 0.99 }), 0.99), true);
 });
