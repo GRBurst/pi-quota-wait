@@ -69,7 +69,7 @@ export interface Runtime {
   episodeFor(provider: string, model: string): Exhausted | undefined;
   armed(provider: string): boolean;
   episodes(): readonly Episode[];
-  /** `onWake` hears the reset, the wake time and the role at the join, and again at each re-arm. */
+  /** `onWake` hears the reset, the wake time and the role at the join, and again at each re-arm; what it throws is dropped. */
   join(r: JoinRequest, onWake: (w: Wake) => void): Promise<Release>;
   /** Resolves that join as cancelled; waits() drops it at once. */
   cancel(waitId: string, reason: CancelReason): void;
@@ -92,6 +92,16 @@ type Waiter = Outcome & {
 };
 
 const iso = (ms: number): string => new Date(ms).toISOString();
+
+// A session's onWake failure is its own: the other effects of the same input,
+// the next timer and the join itself go on.
+function tell(w: Waiter, wake: Wake): void {
+  try {
+    w.onWake(wake);
+  } catch {
+    // The session's display or record failed; its wait goes on.
+  }
+}
 
 const activeWait = (w: Waiter): ActiveWait =>
   Object.freeze({
@@ -135,7 +145,7 @@ export function createRuntime(deps: ProcessDeps, settings: Settings): Runtime {
     if (w === undefined) return;
     if (f.e === "rearmed") {
       Object.assign(w, { rearms: w.rearms + 1, resetAt: f.resetAt, wakeAt: f.wakeAt });
-      w.onWake({ role: w.role, resetAt: f.resetAt, wakeAt: f.wakeAt });
+      tell(w, { role: w.role, resetAt: f.resetAt, wakeAt: f.wakeAt });
       return;
     }
     waiters.delete(f.waitId);
@@ -199,7 +209,7 @@ export function createRuntime(deps: ProcessDeps, settings: Settings): Runtime {
           const lead = ep.phase === "armed" && ep.queue[0]?.waitId === waitId;
           Object.assign(w, { role: lead ? "lead" : "follower", resetAt: ep.exhausted.resetAt, wakeAt: ep.wakeAt });
         }
-        onWake({ role: w.role, resetAt: w.resetAt, wakeAt: w.wakeAt });
+        tell(w, { role: w.role, resetAt: w.resetAt, wakeAt: w.wakeAt });
       });
     },
     cancel,

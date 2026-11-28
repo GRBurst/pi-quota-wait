@@ -217,6 +217,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     // hold's own from its start. A re-arm appends it again with the new reset:
     // a restart reads the last one.
     let record = w.mode === "restart" ? w.record : undefined;
+    let started = false;
     let shown: Shown | undefined;
     let abortAt: number | undefined;
     const onAbort = (): void => {
@@ -227,15 +228,17 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     st.current = { waitId, mode: w.mode };
     const release = await a.rt.join({ ...who, waitId, mode: w.mode, exhausted, head }, (wake) => {
       const view = { provider: who.provider, window, resetAt: wake.resetAt, wakeAt: wake.wakeAt, now: clock.now(), mode: w.mode };
-      if (shown !== undefined) {
+      if (started) {
         if (record !== undefined) appendOpen(pi, (record = { ...record, resetAt: iso(wake.resetAt) }));
-        return shown.update(view);
+        return shown?.update(view);
       }
+      started = true;
       emit(a, startEvent({ ...who, waitId, window, scope, resetAt: wake.resetAt, wakeAt: wake.wakeAt, source, role: wake.role, mode: w.mode }, since));
       if (w.mode === "hold" && recording(a)) {
         const { provider, model } = who;
-        record = { v: 1, op: "open", waitId, provider, model, window, ...(scope === undefined ? {} : { scope }), resetAt: iso(wake.resetAt), since: iso(since) };
-        appendOpen(pi, record);
+        const open: OpenData = { v: 1, op: "open", waitId, provider, model, window, ...(scope === undefined ? {} : { scope }), resetAt: iso(wake.resetAt), since: iso(since) };
+        appendOpen(pi, open);
+        record = open; // only a record that was written is closed
       }
       shown = showWait(ctx, a.isChild, view, deps.stderr);
     });

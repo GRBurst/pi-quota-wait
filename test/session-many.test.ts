@@ -125,6 +125,54 @@ test("the end of the run gives up the head", async () => {
   k.rt.cancelAll("command");
 });
 
+test("a session whose UI throws: one start, nobody stalls", async () => {
+  const k = kit({ staggerMs: 1000 });
+  const s1 = await open(k, { sessionId: "s1" });
+  s1.ctx.ui.setStatus = () => {
+    throw new Error("stale ctx");
+  };
+  const t1 = await failTurn(s1);
+  const s2 = await open(k, { sessionId: "s2" });
+  const t2 = await failTurn(s2, { headers: fiveHour(RESET + HOUR) });
+  assert.equal(await settled(t1.turn), false, "s1 holds");
+  assert.equal(await settled(t2.turn), false, "s2 holds");
+  assert.deepEqual(
+    starts(k.published).map((e) => e.sessionId),
+    ["s1", "s2"],
+  );
+  await k.clock.advance(RESET + HOUR - START);
+  assert.equal(await settled(t1.turn), true, "the lead resumes at the re-armed reset");
+  await s1.fire("after_provider_response", { status: 200, headers: ALLOWED });
+  await k.clock.advance(10_000);
+  assert.equal(await settled(t2.turn), true);
+  assert.deepEqual(
+    ends(k.published).map((e) => `${e.sessionId}:${e.outcome}`),
+    ["s1:resumed", "s2:resumed"],
+  );
+});
+
+test("a session whose appendEntry throws still holds and resumes", async () => {
+  const k = kit({ resumeAfterRestart: true });
+  const failed = [
+    { type: "message", message: { role: "user" } },
+    { type: "message", message: { role: "assistant", stopReason: "error" } },
+  ];
+  const s = await open(k, { branch: failed });
+  Object.assign(s.pi, {
+    appendEntry: () => {
+      throw new Error("disk full");
+    },
+  });
+  const { turn } = await failTurn(s);
+  assert.equal(await settled(turn), false);
+  await k.clock.advance(RESET - START);
+  assert.equal(await settled(turn), true);
+  assert.deepEqual(
+    events(s).map((e) => (e.type === "end" ? e.outcome : e.type)),
+    ["start", "resumed"],
+  );
+});
+
 // One random scenario: sessions failing, aborting (with or without a user
 // action after), switching models, running the command, succeeding, quitting.
 async function scenario(seed: number): Promise<QuotaWaitEvent[]> {

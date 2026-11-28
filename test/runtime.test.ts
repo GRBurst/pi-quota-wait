@@ -138,6 +138,30 @@ test("subscriber isolation: a throwing subscriber stops nobody; unsubscribe work
   assert.equal(seen.length, 1);
 });
 
+test("onWake isolation: a throwing onWake stalls no release and no join", async () => {
+  const clock = fakeClock();
+  const rt = createRuntime(deps(clock), settings);
+  const reset = START + 60_000;
+  const boom = (): void => {
+    throw new Error("stale ctx");
+  };
+  const a = watch(rt.join(request("w1", reset), boom));
+  const heard: number[] = [];
+  const b = watch(rt.join(request("w2", reset), (w) => heard.push(w.resetAt)));
+  const later = reset + 60_000;
+  const c = watch(rt.join(request("w3", later), () => {}));
+  assert.deepEqual(heard, [reset, later], "w2 hears the re-arm after w1's onWake threw");
+  assert.deepEqual(
+    rt.registry.waits().map((w) => w.waitId),
+    ["w1", "w2", "w3"],
+  );
+  await clock.advance(3_600_000);
+  assert.deepEqual(
+    [a, b, c].map((w) => w.result?.outcome),
+    ["resumed", "resumed", "resumed"],
+  );
+});
+
 test("two runtimes jitter: different wake times, both within the jitter range", () => {
   const resetAt = START + 600_000;
   const wakeOf = (seed: number): number => {
