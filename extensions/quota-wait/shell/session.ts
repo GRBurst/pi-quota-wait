@@ -7,7 +7,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { ADAPTERS } from "../core/adapter.ts";
 import { rateLimitLike } from "../core/classify.ts";
 import { decide, type Evidence } from "../core/decide.ts";
-import { CHANNEL, endEvent, startEvent, type CancelReason, type Mode, type QuotaWaitEvent } from "../core/events.ts";
+import { CHANNEL, endEvent, skipEvent, startEvent, type CancelReason, type Mode, type QuotaWaitEvent, type SkipReason } from "../core/events.ts";
 import { isChildSessionFile } from "../core/restart.ts";
 import type { Parsed, ProviderId, Settings } from "../core/settings.ts";
 import type { Exhausted } from "../core/windows.ts";
@@ -38,6 +38,9 @@ export type SessionState = {
   current?: { waitId: string; mode: Mode };
   /** An aborted hold whose end waits to learn whether the abort was a quit (see ABORT_GRACE_MS). */
   deferred?: { end: EndFields; at: number; timer?: unknown };
+  /** Waits and skips of the current run (reset at agent_settled). */
+  waitsThisRun: number;
+  skipsThisRun: Set<SkipReason>;
 };
 
 type EndFields = Omit<Parameters<typeof endEvent>[0], "outcome" | "reason">;
@@ -52,7 +55,7 @@ type Who = { sessionId: string; provider: string; model: string };
 
 export function install(pi: ExtensionAPI, deps: SessionDeps): void {
   const { clock } = deps.process;
-  const st: SessionState = {};
+  const st: SessionState = { waitsThisRun: 0, skipsThisRun: new Set() };
   STATES.set(pi, st);
   let on: Active | undefined;
 
@@ -126,9 +129,21 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
       d = decide({ ...ev, probe: probed === "failed" ? { failed: true } : { readings: probed } }, provider, model, clock.now(), a.settings);
     }
     if (evidence !== undefined) a.rt.observe(provider, evidence.readings);
+    const who = { sessionId: a.sessionId, provider, model };
+    if (d.kind === "skip") return skip(a, who, d.reason, d.exhausted);
     if (d.kind !== "wait" || ctx.signal?.aborted) return;
-    await hold(a, { sessionId: a.sessionId, provider, model }, d.exhausted, e.messageEntryId, ctx.signal);
+    if (st.waitsThisRun >= a.settings.maxWaitsPerRun) return skip(a, who, "loop");
+    st.waitsThisRun++;
+    await hold(a, who, d.exhausted, e.messageEntryId, ctx.signal);
   });
+
+  // pi goes on with the failure; at most one skip per run and reason.
+  function skip(a: Active, who: Who, reason: SkipReason, exhausted?: Exhausted): void {
+    if (st.skipsThisRun.has(reason)) return;
+    st.skipsThisRun.add(reason);
+    const { window, scope, resetAt } = exhausted ?? {};
+    emit(a, skipEvent({ ...who, reason, window, scope, resetAt }, clock.now()));
+  }
 
   // An answer after the release: the run went on by itself.
   pi.on("message_end", (e) => {
@@ -190,6 +205,8 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
   };
 
   pi.on("agent_settled", () => {
+    st.waitsThisRun = 0;
+    st.skipsThisRun.clear();
     const d = st.deferred;
     if (d !== undefined && d.timer === undefined) d.timer = clock.setTimeout(() => finalize("abort"), ABORT_GRACE_MS);
   });
