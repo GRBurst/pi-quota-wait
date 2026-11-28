@@ -9,15 +9,23 @@ import { ADAPTERS } from "../core/adapter.ts";
 import { rateLimitLike } from "../core/classify.ts";
 import { decide, type Evidence } from "../core/decide.ts";
 import { CHANNEL, endEvent, skipEvent, startEvent, type CancelReason, type Mode, type QuotaWaitEvent, type SkipReason } from "../core/events.ts";
-import { isChildSessionFile } from "../core/restart.ts";
+import { isChildSessionFile, openRecord, restartDecision, type BranchEntry } from "../core/restart.ts";
 import type { Parsed, ProviderId, Settings } from "../core/settings.ts";
 import { episodeKey, type Exhausted } from "../core/windows.ts";
 import { processDeps, runtime, settingsOnce, type ProcessDeps, type Runtime } from "./process.ts";
+import { appendClose, appendOpen } from "./record.ts";
 import { showWait, type Shown } from "./ui.ts";
 
 // An aborted hold ends as "abort" this long after its run settled, unless a
 // shutdown (a quit: pi aborts before every teardown) or a user action comes first.
 export const ABORT_GRACE_MS = 2000;
+
+/** What a restart waiter sends at its release to resume the interrupted run. */
+export const RESUME_MESSAGE = {
+  customType: "quota-wait-resume",
+  content: "Quota window reset; continuing the interrupted run.",
+  display: true,
+};
 
 export type SessionDeps = {
   process: ProcessDeps;
@@ -47,8 +55,10 @@ export type SessionState = {
   pending?: { entryId: string };
   /** The wait this session is in. */
   current?: { waitId: string; mode: Mode };
-  /** An aborted hold whose end waits to learn whether the abort was a quit (see ABORT_GRACE_MS). */
-  deferred?: { end: EndFields; at: number; timer?: unknown };
+  /** An aborted hold whose end waits to learn whether the abort was a quit (see ABORT_GRACE_MS); `record`: its open record. */
+  deferred?: { end: EndFields; at: number; record?: string; timer?: unknown };
+  /** A restart waiter about to join (on a macrotask after session_start), for the open record `record`. */
+  restart?: { record: string; timer: unknown };
   /** Waits and skips of the current run (reset at agent_settled). */
   waitsThisRun: number;
   skipsThisRun: Set<SkipReason>;
@@ -80,7 +90,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
   const configured = (a: Active, provider: string): provider is ProviderId =>
     (a.settings.providers as readonly string[]).includes(provider) && provider in ADAPTERS;
 
-  pi.on("session_start", (_e, ctx) => {
+  pi.on("session_start", (e, ctx) => {
     const parsed = deps.settings(deps.process, warnVia(ctx));
     if (!parsed.ok || !parsed.settings.enabled) {
       on = undefined;
@@ -92,6 +102,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
       sessionId: ctx.sessionManager.getSessionId(),
       isChild: isChildSessionFile(ctx.sessionManager.getSessionFile()),
     };
+    restartCheck(on, ctx, e.reason);
   });
 
   pi.on("after_provider_response", (e, ctx) => {
@@ -148,7 +159,8 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     if (d.kind !== "wait" || ctx.signal?.aborted) return;
     if (st.waitsThisRun >= a.settings.maxWaitsPerRun) return skip(a, who, "loop");
     st.waitsThisRun++;
-    await hold(a, ctx, who, d.exhausted, e.messageEntryId);
+    finalize("abort"); // the session went on after an abort: it was an Esc
+    await wait(a, ctx, who, d.exhausted, { mode: "hold", entryId: e.messageEntryId });
   });
 
   // pi goes on with the failure; at most one skip per run and reason.
@@ -173,17 +185,29 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     return { entries: [...e.entries, { type: "context_edit", targetId: p.entryId, replacement: null }], continue: true };
   });
 
-  // Waits in the runtime's queue until the coordinator releases this session.
-  // An abort (Esc, or the abort before any teardown) resolves the hold at
-  // once; its end is deferred until finalize tells which it was.
-  async function hold(a: Active, ctx: ExtensionContext, who: Who, exhausted: Exhausted, entryId: string): Promise<void> {
-    const signal = ctx.signal;
-    finalize("abort"); // the session went on after an abort: it was an Esc
+  // Records only for a top-level session that asked for them.
+  const recording = (a: Active): boolean => a.settings.resumeAfterRestart && !a.isChild;
+
+  // Waits in the runtime's queue until the coordinator releases this session:
+  // a hold (a failed turn, in its run) or a restart waiter (an interrupted
+  // hold found at session_start, outside any run). An abort (Esc, or the abort
+  // before any teardown) resolves a hold at once; its end is deferred until
+  // finalize tells which it was.
+  async function wait(
+    a: Active,
+    ctx: ExtensionContext,
+    who: Who,
+    exhausted: Exhausted,
+    w: { mode: "hold"; entryId: string } | { mode: "restart"; record: string },
+  ): Promise<void> {
+    const signal = w.mode === "hold" ? ctx.signal : undefined;
     const waitId = deps.newId();
     const since = clock.now();
     const { window, scope, source } = exhausted;
     const key = episodeKey(exhausted);
     const head = st.leadOf === key;
+    // The record this wait closes at its end: the one a restart resumes, or the hold's own from its start.
+    let record = w.mode === "restart" ? w.record : undefined;
     let shown: Shown | undefined;
     let abortAt: number | undefined;
     const onAbort = (): void => {
@@ -191,11 +215,16 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
       a.rt.cancel(waitId, "abort");
     };
     signal?.addEventListener("abort", onAbort, { once: true });
-    st.current = { waitId, mode: "hold" };
-    const release = await a.rt.join({ ...who, waitId, mode: "hold", exhausted, head }, (w) => {
-      const view = { provider: who.provider, window, resetAt: w.resetAt, wakeAt: w.wakeAt, now: clock.now(), mode: "hold" as const };
+    st.current = { waitId, mode: w.mode };
+    const release = await a.rt.join({ ...who, waitId, mode: w.mode, exhausted, head }, (wake) => {
+      const view = { provider: who.provider, window, resetAt: wake.resetAt, wakeAt: wake.wakeAt, now: clock.now(), mode: w.mode };
       if (shown !== undefined) return shown.update(view);
-      emit(a, startEvent({ ...who, waitId, window, scope, resetAt: w.resetAt, wakeAt: w.wakeAt, source, role: w.role, mode: "hold" }, since));
+      emit(a, startEvent({ ...who, waitId, window, scope, resetAt: wake.resetAt, wakeAt: wake.wakeAt, source, role: wake.role, mode: w.mode }, since));
+      if (w.mode === "hold" && recording(a)) {
+        const { provider, model } = who;
+        appendOpen(pi, { v: 1, op: "open", waitId, provider, model, window, ...(scope === undefined ? {} : { scope }), resetAt: iso(wake.resetAt), since: iso(since) });
+        record = waitId;
+      }
       shown = showWait(ctx, a.isChild, view, deps.stderr);
     });
     shown?.clear(release.outcome);
@@ -203,13 +232,65 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     st.current = undefined;
     const at = abortAt ?? clock.now();
     const { role, rearms, resetAt } = release;
-    const end: EndFields = { ...who, waitId, window, scope, resetAt, rearms, role, mode: "hold", waitedMs: at - since };
+    const end: EndFields = { ...who, waitId, window, scope, resetAt, rearms, role, mode: w.mode, waitedMs: at - since };
     if (release.outcome === "resumed") {
-      st.pending = { entryId };
       st.leadOf = role === "lead" ? key : undefined;
-      emit(a, endEvent({ ...end, outcome: "resumed" }, at));
-    } else if (release.reason === "abort") st.deferred = { end, at };
-    else emit(a, endEvent({ ...end, outcome: "cancelled", reason: release.reason }, at));
+      resumed(a, end, record, at, w);
+    } else if (release.reason === "abort") st.deferred = { end, at, record };
+    else {
+      if (record !== undefined && release.reason !== "shutdown") appendClose(pi, record);
+      emit(a, endEvent({ ...end, outcome: "cancelled", reason: release.reason }, at));
+    }
+  }
+
+  // A released wait: close its record, tell, and go on. A hold returns into
+  // its run (pi resends the turn, or the continuation does); a restart waiter
+  // has no run and starts one with a message.
+  function resumed(a: Active, end: EndFields, record: string | undefined, at: number, w: { mode: "hold"; entryId: string } | { mode: "restart" }): void {
+    if (record !== undefined) appendClose(pi, record);
+    emit(a, endEvent({ ...end, outcome: "resumed" }, at));
+    if (w.mode === "hold") st.pending = { entryId: w.entryId };
+    else pi.sendMessage(RESUME_MESSAGE, { triggerTurn: true });
+  }
+
+  // At session_start: an open record on the branch is a hold that a quit or
+  // a crash interrupted. Its waiter joins on a macrotask, once every
+  // extension's session_start (a subscriber's too) has run; a reset already
+  // past resumes there at once.
+  function restartCheck(a: Active, ctx: ExtensionContext, reason: string): void {
+    const now = clock.now();
+    const record = openRecord(ctx.sessionManager.getBranch() as readonly BranchEntry[], now);
+    const { resumeAfterRestart, marginMs } = a.settings;
+    const d = restartDecision({ record, isChild: a.isChild, resumeAfterRestart, reason, now, marginMs });
+    if (d.kind === "none" || record === undefined) return;
+    const who = { sessionId: a.sessionId, provider: record.provider, model: record.model };
+    const timer = clock.setTimeout(() => {
+      st.restart = undefined;
+      if (d.kind === "wait") return void wait(a, ctx, who, d.exhausted, { mode: "restart", record: record.waitId });
+      const at = clock.now();
+      const { window, scope } = record;
+      const resetAt = Date.parse(record.resetAt);
+      const fields = { ...who, waitId: deps.newId(), window, scope, resetAt, role: "lead" as const, mode: "restart" as const };
+      emit(a, startEvent({ ...fields, wakeAt: at, source: "restart-record" }, at));
+      st.leadOf = episodeKey({ provider: record.provider, window, scope });
+      resumed(a, { ...fields, rearms: 0, waitedMs: 0 }, record.waitId, at, { mode: "restart" });
+    }, 0);
+    st.restart = { record: record.waitId, timer };
+  }
+
+  // The restart waiter has not joined yet: a user action closes its record, a shutdown keeps it.
+  function dropRestart(close: boolean): void {
+    const r = st.restart;
+    if (r === undefined) return;
+    st.restart = undefined;
+    clock.clearTimeout(r.timer);
+    if (close) appendClose(pi, r.record);
+  }
+
+  // A user action before a restart waiter's release: the user moved on.
+  function supersede(): void {
+    dropRestart(true);
+    if (st.current?.mode === "restart") cancelCurrent("superseded");
   }
 
   // The deferred end of an aborted hold, once: "shutdown" for a quit, "abort" for an Esc.
@@ -218,6 +299,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     if (d === undefined || on === undefined) return;
     st.deferred = undefined;
     if (d.timer !== undefined) clock.clearTimeout(d.timer);
+    if (reason !== "shutdown" && d.record !== undefined) appendClose(pi, d.record);
     emit(on, endEvent({ ...d.end, outcome: "cancelled", reason }, d.at));
   }
 
@@ -232,12 +314,20 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     if (d !== undefined && d.timer === undefined) d.timer = clock.setTimeout(() => finalize("abort"), ABORT_GRACE_MS);
   });
 
-  // A user action after an abort: it was an Esc.
-  pi.on("input", () => void finalize("abort"));
-  pi.on("before_agent_start", () => void finalize("abort"));
+  // A user action after an abort: it was an Esc. One before a restart
+  // waiter's release supersedes it.
+  pi.on("input", () => {
+    finalize("abort");
+    supersede();
+  });
+  pi.on("before_agent_start", () => {
+    finalize("abort");
+    supersede();
+  });
 
   pi.on("model_select", () => {
     finalize("abort");
+    dropRestart(true);
     cancelCurrent("model-switch");
   });
 
@@ -264,6 +354,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
 
   pi.on("session_shutdown", () => {
     finalize("shutdown");
+    dropRestart(false);
     cancelCurrent("shutdown");
   });
 }
