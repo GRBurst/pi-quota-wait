@@ -2,6 +2,7 @@
 // with a clock and timers, the last readings seen, the process registry) and
 // the settings, read once. Every session of the process, children and reloads
 // included, shares them through globalThis.
+import { readFileSync } from "node:fs";
 import { ADAPTERS } from "../core/adapter.ts";
 import type { ActiveWait, CancelReason, Mode, QuotaWaitEvent, QuotaWaitRegistryV1, Role } from "../core/events.ts";
 import { evidenceEpisode, initial, isArmed, reduce, type CoordState, type Effect, type Episode, type Input } from "../core/coordinator.ts";
@@ -23,6 +24,28 @@ export type ProcessDeps = {
   /** The file's text; undefined iff it does not exist. */
   readFile(path: string): string | undefined;
 };
+
+/** The real process: wall clock, timers, Math.random, fetch, the file system. */
+export function processDeps(agentDir: string): ProcessDeps {
+  return {
+    clock: {
+      now: () => Date.now(),
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+      random: () => Math.random(),
+    },
+    agentDir,
+    fetch: (input, init) => fetch(input, init),
+    readFile(path) {
+      try {
+        return readFileSync(path, "utf8");
+      } catch (err) {
+        if ((err as { code?: unknown }).code === "ENOENT") return undefined;
+        throw err;
+      }
+    },
+  };
+}
 
 export type JoinRequest = {
   waitId: string;

@@ -53,6 +53,16 @@ test("every source imports only node:*, relative paths or pi", () => {
   }
 });
 
+test("only index imports pi values", () => {
+  const files = sourcesUnder(extensions).filter((f) => !f.endsWith("/quota-wait/index.ts"));
+  assert.ok(files.length > 0);
+  for (const file of files) {
+    for (const { specifier, typeOnly } of loadsOf(readFileSync(file, "utf8"))) {
+      if (specifier === "@earendil-works/pi-coding-agent") assert.ok(typeOnly, `${file} imports a value from pi`);
+    }
+  }
+});
+
 // Code only: block and line comments are dropped before the word scan.
 const codeOf = (source: string): string =>
   source
@@ -76,7 +86,9 @@ const IMPURE = [
 ];
 
 test("the core is pure: relative runtime imports; no clock, randomness, process, timers or fetch", () => {
-  const files = sourcesUnder(core(""));
+  // runtime-guard.ts is the shell's single-copy guard, kept under core/ as a copy
+  // of the other extensions' (it warns through console and keeps a set on globalThis).
+  const files = sourcesUnder(core("")).filter((f) => !f.endsWith("/runtime-guard.ts"));
   assert.ok(files.length >= 9, "the core's modules, adapters included");
   for (const file of files) {
     const source = readFileSync(file, "utf8");

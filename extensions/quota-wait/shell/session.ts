@@ -3,6 +3,7 @@
 // the window resets, and tells everyone about it (events, display). Every hook
 // is registered at install and does nothing until session_start found
 // quota-wait enabled.
+import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ADAPTERS } from "../core/adapter.ts";
 import { rateLimitLike } from "../core/classify.ts";
@@ -11,7 +12,7 @@ import { CHANNEL, endEvent, skipEvent, startEvent, type CancelReason, type Mode,
 import { isChildSessionFile } from "../core/restart.ts";
 import type { Parsed, ProviderId, Settings } from "../core/settings.ts";
 import { episodeKey, type Exhausted } from "../core/windows.ts";
-import type { ProcessDeps, Runtime } from "./process.ts";
+import { processDeps, runtime, settingsOnce, type ProcessDeps, type Runtime } from "./process.ts";
 import { showWait, type Shown } from "./ui.ts";
 
 // An aborted hold ends as "abort" this long after its run settled, unless a
@@ -27,6 +28,15 @@ export type SessionDeps = {
   stderr(line: string): void;
   newId(): string;
 };
+
+/** What index.ts installs with: the real process, settings once, the shared runtime. */
+export const sessionDeps = (agentDir: string): SessionDeps => ({
+  process: processDeps(agentDir),
+  settings: settingsOnce,
+  runtime,
+  stderr: (line) => void process.stderr.write(`${line}\n`),
+  newId: () => randomUUID(),
+});
 
 type Failure = { status: number; headers: Readonly<Record<string, string>>; at: number };
 
