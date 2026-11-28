@@ -1,6 +1,8 @@
 // Is a failed assistant message a rate limit? The facts come from the turn's
 // last provider response (its status, whether it carried the provider's
-// quota headers) and the error text pi put on the message.
+// quota headers) and the error text pi put on the message. The text test
+// adapts isRateLimitFailure of @tmustier/pi-session-hud 0.9.0's
+// rate-limit-retry.ts (MIT, see NOTICE).
 
 export type FailureFacts = { status?: number; decisive: boolean; text?: string };
 

@@ -2,7 +2,9 @@
 // the process's runtime, holds a turn that failed on a used-up window until
 // the window resets, and tells everyone about it (events, display). Every hook
 // is registered at install and does nothing until session_start found
-// quota-wait enabled.
+// quota-wait enabled. The hold in turn_end and the continuation in
+// agent_before_settle adapt @tmustier/pi-session-hud 0.9.0's
+// rate-limit-retry.ts (MIT, see NOTICE).
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ADAPTERS } from "../core/adapter.ts";

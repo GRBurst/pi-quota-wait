@@ -13,7 +13,7 @@ in
     inherit (manifest) version;
     src = lib.fileset.toSource {
       root = ./.;
-      fileset = lib.fileset.unions [./package.json ./extensions ./test];
+      fileset = lib.fileset.unions [./package.json ./extensions ./test ./NOTICE ./LICENSE];
     };
     nativeBuildInputs = [nodejs];
     dontBuild = true;
@@ -28,7 +28,7 @@ in
     installPhase = ''
       runHook preInstall
       mkdir -p $out
-      cp -r package.json extensions $out/
+      cp -r package.json extensions NOTICE LICENSE $out/
       runHook postInstall
     '';
   }

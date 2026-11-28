@@ -5,9 +5,20 @@ It adapts code from one other project, credited below with its licence.
 ## @tmustier/pi-session-hud 0.9.0
 
 https://github.com/tmustier/pi-session-hud (MIT, Copyright (c) 2026 Thomas Mustier).
-Adapted: the reading of the Anthropic usage payload (`numberFrom`,
-`usedPercentFrom`, `parseAnthropicPayloadWindow` of `subscription-usage.ts`)
-in extensions/quota-wait/core/adapters/anthropic.ts.
+Adapted:
+
+- the reading of the Anthropic usage payload (`numberFrom`,
+  `usedPercentFrom`, `parseAnthropicPayloadWindow` of `subscription-usage.ts`)
+  in extensions/quota-wait/core/adapters/anthropic.ts;
+- the usage request (the path and headers of
+  `fetchAnthropicSubscriptionUsage` in `subscription-usage.ts`) in
+  extensions/quota-wait/shell/probe.ts;
+- the test whether a failed message is a rate limit (`isRateLimitFailure` of
+  `rate-limit-retry.ts`) in extensions/quota-wait/core/classify.ts;
+- the rate-limit retry handling of `rate-limit-retry.ts`: holding the failed
+  turn in `turn_end`, and the continuation in `agent_before_settle` that
+  drops the failed entry and continues the run, in
+  extensions/quota-wait/shell/session.ts.
 
 MIT License
 
