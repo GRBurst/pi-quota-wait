@@ -61,7 +61,8 @@ pi's types for the type check come from the npm package
 `@earendil-works/pi-coding-agent`, pinned in `checks/npm` to the minimum pi
 the extension supports (1.6.1), through the committed lock: no pi flake input
 and no pi build. A pi flake input for the end-to-end checks (real pi, offline)
-joins when those exist; it serves them only.
+joins with them (QW3.T0); it serves them only, and a check then requires its
+version to equal the npm package's, so there is one version of pi in use.
 
 Change `checks/npm/package.json`, then `npm install --package-lock-only
 --ignore-scripts` there, then set `npmDepsHash` in `checks/npm/default.nix` to
