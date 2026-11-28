@@ -10,7 +10,7 @@ import { decide, type Evidence } from "../core/decide.ts";
 import { CHANNEL, endEvent, skipEvent, startEvent, type CancelReason, type Mode, type QuotaWaitEvent, type SkipReason } from "../core/events.ts";
 import { isChildSessionFile } from "../core/restart.ts";
 import type { Parsed, ProviderId, Settings } from "../core/settings.ts";
-import type { Exhausted } from "../core/windows.ts";
+import { episodeKey, type Exhausted } from "../core/windows.ts";
 import type { ProcessDeps, Runtime } from "./process.ts";
 
 // An aborted hold ends as "abort" this long after its run settled, unless a
@@ -41,6 +41,8 @@ export type SessionState = {
   /** Waits and skips of the current run (reset at agent_settled). */
   waitsThisRun: number;
   skipsThisRun: Set<SkipReason>;
+  /** The episode this session was last released from as its lead, until a success: a re-fail rejoins at the head. */
+  leadOf?: string;
 };
 
 type EndFields = Omit<Parameters<typeof endEvent>[0], "outcome" | "reason">;
@@ -92,6 +94,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     if (e.status < 200 || e.status >= 300 || model === undefined) return;
     if (configured(on, model.provider)) on.rt.observe(model.provider, ADAPTERS[model.provider].fromHeaders(e.headers, at).readings);
     on.rt.success(model.provider, model.id);
+    st.leadOf = undefined;
   });
 
   pi.on("turn_start", () => {
@@ -163,9 +166,12 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
   // An abort (Esc, or the abort before any teardown) resolves the hold at
   // once; its end is deferred until finalize tells which it was.
   async function hold(a: Active, who: Who, exhausted: Exhausted, entryId: string, signal: AbortSignal | undefined): Promise<void> {
+    finalize("abort"); // the session went on after an abort: it was an Esc
     const waitId = deps.newId();
     const since = clock.now();
     const { window, scope, source } = exhausted;
+    const key = episodeKey(exhausted);
+    const head = st.leadOf === key;
     let started = false;
     let abortAt: number | undefined;
     const onAbort = (): void => {
@@ -174,7 +180,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     st.current = { waitId, mode: "hold" };
-    const release = await a.rt.join({ ...who, waitId, mode: "hold", exhausted }, (w) => {
+    const release = await a.rt.join({ ...who, waitId, mode: "hold", exhausted, head }, (w) => {
       if (started) return;
       started = true;
       emit(a, startEvent({ ...who, waitId, window, scope, resetAt: w.resetAt, wakeAt: w.wakeAt, source, role: w.role, mode: "hold" }, since));
@@ -186,6 +192,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     const end: EndFields = { ...who, waitId, window, scope, resetAt, rearms, role, mode: "hold", waitedMs: at - since };
     if (release.outcome === "resumed") {
       st.pending = { entryId };
+      st.leadOf = role === "lead" ? key : undefined;
       emit(a, endEvent({ ...end, outcome: "resumed" }, at));
     } else if (release.reason === "abort") st.deferred = { end, at };
     else emit(a, endEvent({ ...end, outcome: "cancelled", reason: release.reason }, at));
