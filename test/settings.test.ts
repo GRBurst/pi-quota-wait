@@ -84,6 +84,7 @@ const INVALID: readonly (readonly [unknown, string])[] = [
   [{ jitterMs: [-1, 5] }, "jitterMs"],
   [{ jitterMs: [1.5, 3] }, "jitterMs"],
   [{ jitterMs: "1,2" }, "jitterMs"],
+  [{ jitterMs: [0, 300_001] }, "jitterMs"],
   [{ providers: [] }, "providers"],
   [{ providers: ["openai-codex"] }, "providers"],
   [{ providers: "anthropic" }, "providers"],
@@ -99,4 +100,8 @@ test("invalid settings table: each is refused with a reason that names the key",
     assert.equal(parsed.ok, false, `accepted ${JSON.stringify(raw)}`);
     if (!parsed.ok) assert.ok(parsed.reason.includes(key), `reason "${parsed.reason}" does not name ${key}`);
   }
+});
+
+test("jitterMs up to 5 minutes is accepted", () => {
+  assert.equal(parseSettings({ jitterMs: [300_000, 300_000] }).ok, true);
 });

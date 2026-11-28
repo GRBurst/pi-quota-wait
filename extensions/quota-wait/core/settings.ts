@@ -63,12 +63,16 @@ const providers: Reader<readonly ProviderId[]> = {
   },
 };
 
+// Jitter spreads processes waking at one reset; more than a few minutes only
+// delays the resume.
+const MAX_JITTER_MS = 5 * 60 * 1000;
+
 const jitter: Reader<readonly [number, number]> = {
-  expects: "[min, max], integers with 0 <= min <= max",
+  expects: `[min, max], integers with 0 <= min <= max <= ${MAX_JITTER_MS}`,
   read: (raw) => {
     if (!Array.isArray(raw) || raw.length !== 2) return undefined;
     const [min, max] = raw;
-    return isInteger(min, 0) && isInteger(max, min) ? { value: Object.freeze([min, max] as const) } : undefined;
+    return isInteger(min, 0) && isInteger(max, min) && max <= MAX_JITTER_MS ? { value: Object.freeze([min, max] as const) } : undefined;
   },
 };
 
