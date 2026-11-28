@@ -14,7 +14,7 @@
       root = ./.;
       fileset = lib.fileset.unions [./package.json ./package-lock.json];
     };
-    npmDepsHash = "sha256-Dig2Atl3Yb7xcKsTv7s+llFxMRjegIyuZA8bKTMew1g=";
+    npmDepsHash = "sha256-YUSRYSfOtye9Rj05wV7uDdchh5qCBzertHD6PCH5xHQ=";
     npmDepsFetcherVersion = 2;
     dontNpmBuild = true;
     installPhase = ''

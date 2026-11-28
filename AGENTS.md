@@ -46,7 +46,7 @@ The flake is read through git, so Nix sees only files in the index:
 `git add` a new file before building.
 
 Unit tests while developing (Node 22.15 or later: `test/guard.test.ts` uses
-`module.registerHooks`; pi 1.6.1 itself needs 22.19, and the checks run
+`module.registerHooks`; pi 1.7.0 itself needs 22.19, and the checks run
 nixpkgs' `nodejs`, 24.x):
 
     node --test --experimental-strip-types test/*.test.ts
@@ -78,7 +78,7 @@ Commits are unsigned: `git -c commit.gpgsign=false commit`.
 
 pi's types for the type check come from the npm package
 `@earendil-works/pi-coding-agent`, pinned in `checks/npm` to the minimum pi
-the extension supports (1.6.1), through the committed lock: no pi flake input
+the extension supports (1.7.0), through the committed lock: no pi flake input
 and no pi build. A pi flake input for the end-to-end checks (real pi, offline)
 joins with them; it serves them only, and a check then requires its
 version to equal the npm package's, so there is one version of pi in use.
