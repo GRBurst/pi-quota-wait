@@ -23,7 +23,7 @@ const exhausted = (resetAt: number, o: Partial<Exhausted> = {}): Exhausted => ({
   source: "failure-headers",
   ...o,
 });
-const join = (at: number, n: number, resetAt: number, jitter: number, o: Partial<Exhausted> = {}): Input => ({
+const join = (at: number, n: number, resetAt: number, jitter: number, o: Partial<Exhausted> = {}): Extract<Input, { t: "join" }> => ({
   t: "join",
   at,
   waitId: `w${n}`,
@@ -122,4 +122,186 @@ test("isArmed: armed and lead-out, per provider", () => {
   assert.equal(isArmed(s, "elsewhere"), false);
   s = step(s, { t: "tick", at: 105_007 }).s;
   assert.equal(isArmed(s, "anthropic"), true);
+});
+
+// --- open, stagger, timeout, cancel, re-arm ---------------------------------
+
+const WAKE = 105_007; // join at reset 100_000 with jitter 7
+const tickAt = (at: number): Input => ({ t: "tick", at });
+const successAt = (at: number, model = OPUS, provider = "anthropic"): Input => ({ t: "success", at, provider, model });
+const leave = (at: number, waitId: string): Input => ({ t: "leave", at, waitId });
+
+// Feeds the inputs one after the other; returns the last state and all effects.
+const play = (...inputs: Input[]): Run =>
+  inputs.reduce<Run>(
+    (acc, i) => {
+      const next = step(acc.s, i);
+      return { s: next.s, fx: [...acc.fx, ...next.fx] };
+    },
+    { s: initial, fx: [] },
+  );
+const lastStep = (s: CoordState, i: Input): Run => step(s, i);
+const three = [join(0, 1, 100_000, 7), join(1, 2, 100_000, 8), join(2, 3, 100_000, 9)];
+const released = (fx: readonly Effect[]) => releases(fx).map((r) => [r.waitId, r.role]);
+
+test("success opens and staggers", () => {
+  const afterLead = play(...three, tickAt(WAKE));
+  assert.deepEqual(released(afterLead.fx), [["w1", "lead"]]);
+
+  const opened = lastStep(afterLead.s, successAt(WAKE + 10));
+  assert.deepEqual(released(opened.fx), [["w2", "follower"]]);
+  assert.deepEqual(timers(opened.fx), [WAKE + 10 + CFG.staggerMs]);
+  const open = opened.s.episodes[KEY];
+  assert.equal(open?.phase === "open" && open.openAt, WAKE + 10);
+
+  assert.deepEqual(lastStep(opened.s, tickAt(WAKE + 10 + CFG.staggerMs - 1)).fx.length, 1, "only the timer");
+  const last = lastStep(opened.s, tickAt(WAKE + 10 + CFG.staggerMs));
+  assert.deepEqual(released(last.fx), [["w3", "follower"]]);
+  assert.deepEqual(last.s.episodes, {}, "the episode is gone after its last waiter");
+  assert.deepEqual(timers(last.fx), []);
+});
+
+test("a late tick releases every follower whose time has come", () => {
+  const opened = play(...three, tickAt(WAKE), successAt(WAKE + 10));
+  const late = lastStep(opened.s, tickAt(WAKE + 10 + 5 * CFG.staggerMs));
+  assert.deepEqual(released(late.fx), [["w3", "follower"]]);
+});
+
+test("success of another scope or provider does not open", () => {
+  const scoped = { window: "7d", scope: "opus" } as const;
+  const lead = play(join(0, 1, 100_000, 7, scoped), join(1, 2, 100_000, 8, scoped), join(2, 3, 100_000, 9, scoped), tickAt(WAKE));
+  const key = "anthropic|7d|opus";
+  for (const other of [successAt(WAKE + 5, SONNET), successAt(WAKE + 5, OPUS, "elsewhere")]) {
+    const run = lastStep(lead.s, other);
+    assert.deepEqual(releases(run.fx), []);
+    assert.equal(run.s.episodes[key]?.phase, "lead-out");
+  }
+  assert.equal(lastStep(lead.s, successAt(WAKE + 5, OPUS)).s.episodes[key]?.phase, "open");
+});
+
+test("success before the lead's release does not open", () => {
+  const armed = play(...three);
+  const early = lastStep(armed.s, successAt(WAKE - 1));
+  assert.equal(early.s.episodes[KEY]?.phase, "armed");
+  assert.deepEqual(releases(early.fx), []);
+
+  const lateLead = play(...three, tickAt(WAKE + 500));
+  const stray = lastStep(lateLead.s, successAt(WAKE + 499));
+  assert.equal(stray.s.episodes[KEY]?.phase, "lead-out");
+  assert.deepEqual(releases(stray.fx), []);
+});
+
+test("success also ticks the episodes that came due", () => {
+  const armed = play(...three);
+  const run = lastStep(armed.s, successAt(WAKE + 1, OPUS, "elsewhere"));
+  assert.deepEqual(released(run.fx), [["w1", "lead"]]);
+});
+
+test("lead timeout opens", () => {
+  const afterLead = play(...three, tickAt(WAKE));
+  const opened = lastStep(afterLead.s, tickAt(WAKE + CFG.leadTimeoutMs));
+  assert.deepEqual(released(opened.fx), [["w2", "follower"]]);
+  assert.deepEqual(timers(opened.fx), [WAKE + CFG.leadTimeoutMs + CFG.staggerMs]);
+  const last = lastStep(opened.s, tickAt(WAKE + CFG.leadTimeoutMs + CFG.staggerMs));
+  assert.deepEqual(released(last.fx), [["w3", "follower"]]);
+  assert.deepEqual(last.s.episodes, {});
+  const open = opened.s.episodes[KEY];
+  assert.equal(open?.phase === "open" && open.openAt, WAKE + CFG.leadTimeoutMs, "opens at the timeout, not at the tick");
+});
+
+test("lead timeout: a tick before it changes nothing", () => {
+  const afterLead = play(...three, tickAt(WAKE));
+  const early = lastStep(afterLead.s, tickAt(WAKE + CFG.leadTimeoutMs - 1));
+  assert.deepEqual(releases(early.fx), []);
+  assert.equal(early.s.episodes[KEY]?.phase, "lead-out");
+});
+
+test("lone lead drains", () => {
+  const armed = play(join(0, 1, 100_000, 7));
+  const lead = lastStep(armed.s, tickAt(WAKE));
+  assert.deepEqual(queueOf(lead.s), []);
+  assert.deepEqual(timers(lead.fx), [WAKE + CFG.leadTimeoutMs]);
+  const drained = lastStep(lead.s, tickAt(WAKE + CFG.leadTimeoutMs));
+  assert.deepEqual(drained.s.episodes, {});
+  assert.deepEqual(drained.fx, []);
+});
+
+test("lead cancel before wake: the next head leads", () => {
+  const run = play(join(0, 1, 100_000, 7), join(1, 2, 100_000, 8), leave(5, "w1"));
+  assert.deepEqual(queueOf(run.s), ["w2"]);
+  const woken = lastStep(run.s, tickAt(WAKE));
+  assert.deepEqual(released(woken.fx), [["w2", "lead"]]);
+});
+
+test("the last waiter leaving removes the episode and its timer", () => {
+  const run = lastStep(play(join(0, 1, 100_000, 7)).s, leave(5, "w1"));
+  assert.deepEqual(run.s.episodes, {});
+  assert.deepEqual(run.fx, []);
+});
+
+test("leaving after the release changes nothing", () => {
+  const lead = play(...three, tickAt(WAKE));
+  const run = lastStep(lead.s, leave(WAKE + 1, "w1"));
+  assert.deepEqual(run.s, lead.s);
+  assert.deepEqual(releases(run.fx), []);
+});
+
+test("lead re-fail rearms followers", () => {
+  const lead = play(...three, tickAt(WAKE));
+  const refail = { ...join(WAKE + 5, 4, 200_000, 9), head: true };
+  const run = lastStep(lead.s, refail);
+  const wake = 200_000 + CFG.marginMs + 9;
+  assert.deepEqual(
+    run.fx.filter((e) => e.e === "rearmed"),
+    [
+      { e: "rearmed", waitId: "w2", resetAt: 200_000, wakeAt: wake },
+      { e: "rearmed", waitId: "w3", resetAt: 200_000, wakeAt: wake },
+    ],
+  );
+  assert.deepEqual(releases(run.fx), []);
+  assert.deepEqual(timers(run.fx), [wake]);
+  assert.deepEqual(queueOf(run.s), ["w4", "w2", "w3"]);
+  assert.deepEqual(run.s.episodes[KEY]?.queue.map((w) => w.rearms), [0, 1, 1]);
+  assert.equal(run.s.episodes[KEY]?.phase, "armed");
+  assert.equal(run.s.episodes[KEY]?.exhausted.resetAt, 200_000);
+
+  const next = lastStep(run.s, tickAt(wake));
+  assert.deepEqual(released(next.fx), [["w4", "lead"]]);
+});
+
+test("a later reset while armed rearms the queue, with the joiner's jitter", () => {
+  const armed = play(join(0, 1, 100_000, 7));
+  const run = lastStep(armed.s, join(5, 2, 200_000, 9));
+  assert.deepEqual(run.fx[0], { e: "rearmed", waitId: "w1", resetAt: 200_000, wakeAt: 205_009 });
+  assert.deepEqual(queueOf(run.s), ["w1", "w2"]);
+  assert.deepEqual(run.s.episodes[KEY]?.queue.map((w) => w.rearms), [1, 0]);
+  assert.equal(run.s.episodes[KEY]?.wakeAt, 205_009);
+});
+
+test("a later reset while open rearms the rest of the queue", () => {
+  const opened = play(...three, tickAt(WAKE), successAt(WAKE + 10));
+  const run = lastStep(opened.s, join(WAKE + 20, 4, 300_000, 5));
+  const ep = run.s.episodes[KEY];
+  assert.equal(ep?.phase, "armed");
+  assert.equal(ep !== undefined && "openAt" in ep, false);
+  assert.deepEqual(queueOf(run.s), ["w3", "w4"]);
+  assert.deepEqual(ep?.queue.map((w) => w.rearms), [1, 0]);
+});
+
+test("same reset keeps jitter", () => {
+  const armed = play(join(0, 1, 100_000, 7));
+  for (const resetAt of [100_000, 90_000]) {
+    const run = lastStep(armed.s, join(5, 2, resetAt, 20_000));
+    assert.equal(run.s.episodes[KEY]?.wakeAt, WAKE);
+    assert.equal(run.s.episodes[KEY]?.jitter, 7);
+    assert.deepEqual(run.fx.filter((e) => e.e === "rearmed"), []);
+    assert.deepEqual(queueOf(run.s), ["w1", "w2"]);
+  }
+});
+
+test("an open episode is no longer armed", () => {
+  const opened = play(...three, tickAt(WAKE), successAt(WAKE + 10));
+  assert.equal(opened.s.episodes[KEY]?.phase, "open");
+  assert.equal(isArmed(opened.s, "anthropic"), false);
+  assert.equal(armedEpisode(opened.s, "anthropic", OPUS, 0), undefined);
 });
