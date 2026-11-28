@@ -1,6 +1,8 @@
-// Anthropic: the rate-limit headers of a failed response, prefix
-// `anthropic-ratelimit-unified-`, keys lowercase (pi hands them over so).
-// Resets are Unix seconds, utilization a fraction.
+// Anthropic: the rate-limit headers of a failed response (prefix
+// `anthropic-ratelimit-unified-`, keys lowercase as pi hands them over; resets
+// are Unix seconds, utilization a fraction) and the usage endpoint's payload
+// (percent, ISO resets). The payload reading adapts @tmustier/pi-session-hud
+// 0.9.0's subscription-usage.ts (MIT, see NOTICE).
 import type { Adapter, FailureEvidence } from "../adapter.ts";
 import type { WindowId } from "../events.ts";
 import type { Reading } from "../windows.ts";
@@ -67,4 +69,41 @@ export function fromHeaders(h: Headers, at: number): FailureEvidence {
   return { readings, decisive };
 }
 
-export const anthropic: Adapter = { provider: PROVIDER, fromHeaders };
+// The usage endpoint's windows; the scoped ones bind only models of that family.
+const USAGE_WINDOWS: readonly { key: string; window: WindowId; scope?: string }[] = [
+  { key: "five_hour", window: "5h" },
+  { key: "seven_day", window: "7d" },
+  { key: "seven_day_opus", window: "7d", scope: "opus" },
+  { key: "seven_day_sonnet", window: "7d", scope: "sonnet" },
+];
+
+// A number, or a numeric string (the payload's utilization is in percent).
+function percentOf(value: unknown): number | undefined {
+  const n = typeof value === "string" ? numberOf(value) : value;
+  return typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100 ? n : undefined;
+}
+
+// A window without a utilization or without a reset gives nothing to wait for.
+function usageReading(w: (typeof USAGE_WINDOWS)[number], raw: unknown, at: number): Reading | undefined {
+  const fields = typeof raw === "object" && raw !== null ? (raw as { utilization?: unknown; resets_at?: unknown }) : {};
+  const percent = percentOf(fields.utilization);
+  const resetAt = typeof fields.resets_at === "string" ? Date.parse(fields.resets_at) : Number.NaN;
+  if (percent === undefined || Number.isNaN(resetAt)) return undefined;
+  return reading({ window: w.window, scope: w.scope, utilization: percent / 100, resetAt, observedAt: at });
+}
+
+export function fromUsage(payload: unknown, at: number): Reading[] {
+  if (typeof payload !== "object" || payload === null) return [];
+  const windows = payload as Record<string, unknown>;
+  return USAGE_WINDOWS.flatMap((w) => usageReading(w, windows[w.key], at) ?? []);
+}
+
+export const anthropic: Adapter = {
+  provider: PROVIDER,
+  fromHeaders,
+  usage: {
+    path: "/api/oauth/usage",
+    headers: (token) => ({ authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20" }),
+    parse: fromUsage,
+  },
+};
