@@ -92,7 +92,7 @@ test("lead re-fails", async () => {
 async function scenario(seed: number): Promise<QuotaWaitEvent[]> {
   const rnd = mulberry32(seed);
   const pick = (n: number): number => Math.floor(rnd() * n);
-  const k = kit({ staggerMs: 1000, leadTimeoutMs: 60_000, maxWaitsPerRun: 2 }, { seed });
+  const k = kit({ staggerMs: 1000, leadTimeoutMs: 60_000, maxWaitsPerRun: 1 + (seed % 2) }, { seed });
   const wakes = new Map<string, Wake[]>();
   const join = k.rt.join;
   k.rt.join = (r, onWake) =>
@@ -106,16 +106,16 @@ async function scenario(seed: number): Promise<QuotaWaitEvent[]> {
   const turns: (Promise<unknown> | undefined)[] = ss.map(() => undefined);
   const busy = async (i: number): Promise<boolean> => turns[i] !== undefined && !(await settled(turns[i]!));
   const SETTLE_MAX = 100;
-  const resets = [START + HOUR / 2, START + HOUR, START + 2 * HOUR];
+  const later = [HOUR / 2, HOUR, 2 * HOUR];
 
   for (let step = 0; step < 25; step++) {
     const i = pick(n);
     const s = ss[i]!;
-    switch (pick(8)) {
+    switch (pick(9)) {
       case 0:
       case 1:
         if (await busy(i)) break;
-        turns[i] = (await failTurn(s, pick(5) === 0 ? { headers: {} } : { headers: fiveHour(resets[pick(3)]!) })).turn;
+        turns[i] = (await failTurn(s, pick(5) === 0 ? { headers: {} } : { headers: fiveHour(k.clock.now() + later[pick(3)]!) })).turn;
         break;
       case 2: {
         s.abort();
@@ -129,15 +129,13 @@ async function scenario(seed: number): Promise<QuotaWaitEvent[]> {
         break;
       }
       case 3:
-        await s.fire("model_select", { model: { provider: "anthropic", id: "x" }, source: "set" });
+        if (pick(2) === 0) await s.fire("model_select", { model: { provider: "anthropic", id: "x" }, source: "set" });
+        else k.rt.cancelAll("command");
         break;
       case 4:
-        k.rt.cancelAll("command");
-        break;
-      case 5:
         await s.fire("after_provider_response", { status: 200, headers: ALLOWED });
         break;
-      case 6:
+      case 5:
         if (!(await busy(i))) await s.fire("agent_settled", { aborted: false });
         break;
       default:

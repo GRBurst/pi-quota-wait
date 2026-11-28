@@ -64,6 +64,8 @@ export type SessionState = {
   /** Waits and skips of the current run (reset at agent_settled). */
   waitsThisRun: number;
   skipsThisRun: Set<SkipReason>;
+  /** A hold of the current run was cancelled by the user (a model switch or the command): no more holds until it settles. */
+  cancelledThisRun: boolean;
   /** The episode this session was last released from as its lead, until a success: a re-fail rejoins at the head. */
   leadOf?: string;
 };
@@ -80,7 +82,7 @@ type Who = { sessionId: string; provider: string; model: string };
 
 export function install(pi: ExtensionAPI, deps: SessionDeps): void {
   const { clock } = deps.process;
-  const st: SessionState = { waitsThisRun: 0, skipsThisRun: new Set() };
+  const st: SessionState = { waitsThisRun: 0, skipsThisRun: new Set(), cancelledThisRun: false };
   STATES.set(pi, st);
   let on: Active | undefined;
 
@@ -139,6 +141,8 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     if (a === undefined || msg.role !== "assistant" || msg.stopReason !== "error") return;
     // The resend failed: only a release of this failure resends it again.
     st.pending = undefined;
+    // The user cancelled a hold of this run: pi's own retries go on unheld, untold.
+    if (st.cancelledThisRun) return;
     const { provider, model } = msg;
     const failure = st.lastFailure;
     const evidence = failure !== undefined && configured(a, provider) ? ADAPTERS[provider].fromHeaders(failure.headers, failure.at) : undefined;
@@ -239,6 +243,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
       resumed(a, end, record, at, w);
     } else if (release.reason === "abort") st.deferred = { end, at, record };
     else {
+      if (w.mode === "hold" && (release.reason === "command" || release.reason === "model-switch")) st.cancelledThisRun = true;
       if (record !== undefined && release.reason !== "shutdown") appendClose(pi, record);
       emit(a, endEvent({ ...end, outcome: "cancelled", reason: release.reason }, at));
     }
@@ -311,6 +316,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
   pi.on("agent_settled", () => {
     st.waitsThisRun = 0;
     st.skipsThisRun.clear();
+    st.cancelledThisRun = false;
     const d = st.deferred;
     if (d !== undefined && d.timer === undefined) d.timer = clock.setTimeout(() => finalize("abort"), ABORT_GRACE_MS);
   });

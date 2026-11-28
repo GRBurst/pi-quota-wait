@@ -115,3 +115,32 @@ test("command", async () => {
   oneEnd(k, s, "command", t, t);
   await noContinuation(s);
 });
+
+// pi's native retry resends a 429 after a cancel; the wait must not come back in that run.
+for (const [cause, cancel] of [
+  ["model switch", (s: FakeSession) => s.fire("model_select", { model: { provider: "anthropic", id: "x" }, source: "set" })],
+  ["command", (s: FakeSession) => s.command("quota-wait", "cancel")],
+] as const)
+  test(`a cancel holds for the rest of the run: ${cause}`, async () => {
+    const { k, s, turn } = await holding();
+    await cancel(s);
+    await afterCause(k, s, turn);
+    for (const f of [{}, { headers: {} }]) {
+      const retry = await failTurn(s, f);
+      assert.equal(await settled(retry.turn), true);
+    }
+    assert.deepEqual(
+      events(s).map((e) => e.type),
+      ["start", "end"],
+    );
+    await noContinuation(s);
+    await s.fire("agent_settled", { aborted: false });
+    const next = await failTurn(s);
+    assert.equal(await settled(next.turn), false, "a new run holds again");
+    assert.deepEqual(
+      events(s).map((e) => e.type),
+      ["start", "end", "start"],
+    );
+    k.rt.cancelAll("command");
+    await next.turn;
+  });
