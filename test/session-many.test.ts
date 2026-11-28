@@ -87,6 +87,44 @@ test("lead re-fails", async () => {
   assert.equal(stateOf(ss[0]!.pi)?.waitsThisRun, 2);
 });
 
+// s1 released as the lead of its episode at RESET.
+async function releasedLead(k: Kit): Promise<FakeSession> {
+  const s1 = await open(k, { sessionId: "s1" });
+  const { turn } = await failTurn(s1);
+  await k.clock.advance(RESET - START);
+  await turn;
+  assert.notEqual(stateOf(s1.pi)?.leadOf, undefined);
+  return s1;
+}
+
+for (const [cause, cancel] of [
+  ["model switch", (s: FakeSession) => s.fire("model_select", { model: { provider: "anthropic", id: "x" }, source: "set" })],
+  ["command", (s: FakeSession) => s.command("quota-wait", "cancel")],
+  ["esc", async (s: FakeSession) => s.abort()],
+] as const)
+  test(`a cancelled re-hold gives up the head: ${cause}`, async () => {
+    const k = kit();
+    const s1 = await releasedLead(k);
+    const again = await failTurn(s1, { headers: fiveHour(RESET + HOUR) });
+    await cancel(s1);
+    await again.turn;
+    assert.equal(stateOf(s1.pi)?.leadOf, undefined);
+  });
+
+test("the end of the run gives up the head", async () => {
+  const k = kit();
+  const s1 = await releasedLead(k);
+  await s1.fire("agent_settled", { aborted: false });
+  const s2 = await open(k, { sessionId: "s2" });
+  await failTurn(s2, { headers: fiveHour(RESET + HOUR) });
+  await failTurn(s1, { headers: fiveHour(RESET + HOUR) });
+  assert.deepEqual(
+    k.rt.registry.waits().map((w) => `${w.sessionId}:${w.role}`),
+    ["s2:lead", "s1:follower"],
+  );
+  k.rt.cancelAll("command");
+});
+
 // One random scenario: sessions failing, aborting (with or without a user
 // action after), switching models, running the command, succeeding, quitting.
 async function scenario(seed: number): Promise<QuotaWaitEvent[]> {

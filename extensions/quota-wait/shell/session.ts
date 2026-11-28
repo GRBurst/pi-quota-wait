@@ -66,7 +66,7 @@ export type SessionState = {
   skipsThisRun: Set<SkipReason>;
   /** A hold of the current run was cancelled by the user (a model switch or the command): no more holds until it settles. */
   cancelledThisRun: boolean;
-  /** The episode this session was last released from as its lead, until a success: a re-fail rejoins at the head. */
+  /** The episode this session was last released from as its lead, until a success, a cancel or the end of the run: a re-fail rejoins at the head. */
   leadOf?: string;
 };
 
@@ -244,10 +244,10 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     const at = abortAt ?? clock.now();
     const { role, rearms, resetAt } = release;
     const end: EndFields = { ...who, waitId, window, scope, resetAt, rearms, role, mode: w.mode, waitedMs: at - since };
-    if (release.outcome === "resumed") {
-      st.leadOf = role === "lead" ? key : undefined;
-      resumed(a, end, record?.waitId, at, w);
-    } else if (release.reason === "abort") st.deferred = { end, at, record: record?.waitId };
+    // Only a lead's release keeps the head, for the rest of its run; a cancel gives it up.
+    st.leadOf = release.outcome === "resumed" && role === "lead" ? key : undefined;
+    if (release.outcome === "resumed") resumed(a, end, record?.waitId, at, w);
+    else if (release.reason === "abort") st.deferred = { end, at, record: record?.waitId };
     else {
       if (w.mode === "hold" && (release.reason === "command" || release.reason === "model-switch")) st.cancelledThisRun = true;
       if (record !== undefined && release.reason !== "shutdown") appendClose(pi, record.waitId);
@@ -323,6 +323,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
     st.waitsThisRun = 0;
     st.skipsThisRun.clear();
     st.cancelledThisRun = false;
+    st.leadOf = undefined;
     const d = st.deferred;
     if (d !== undefined && d.timer === undefined) d.timer = clock.setTimeout(() => finalize("abort"), ABORT_GRACE_MS);
   });
