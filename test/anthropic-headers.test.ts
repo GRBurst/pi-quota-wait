@@ -93,12 +93,24 @@ test("no unified headers: not decisive, no readings", () => {
 
 test("malformed headers yield no reading", () => {
   const h = (extra: Record<string, string>) => fromHeaders({ [`${P}5h-status`]: "rejected", ...extra }, 0);
-  for (const bad of ["abc", "", "  ", "NaN", "Infinity", "1e999"]) {
+  for (const bad of ["abc", "", "  ", "NaN", "Infinity", "1e999", "0x10", "0b11", "0o7", "1_000"]) {
     assert.deepEqual(h({ [`${P}5h-reset`]: bad }).readings, [], `reset ${JSON.stringify(bad)}`);
   }
   const e = h({ [`${P}5h-reset`]: "100", [`${P}5h-utilization`]: "lots" });
   assert.equal(e.readings.length, 1);
   assert.equal("utilization" in e.readings[0]!, false);
+});
+
+test("header names are read whatever their case (L4)", () => {
+  const upper = fromHeaders(
+    { "Anthropic-Ratelimit-Unified-Status": "rejected", "Anthropic-Ratelimit-Unified-5h-Status": "rejected", "Anthropic-Ratelimit-Unified-5h-Reset": "1795734000" },
+    AT,
+  );
+  assert.deepEqual(upper, {
+    decisive: true,
+    rejected: true,
+    readings: [{ provider: "anthropic", window: "5h", status: "rejected", resetAt: 1_795_734_000_000, observedAt: AT }],
+  });
 });
 
 test("malformed headers, 200 seeded sets: every reading has finite numbers", () => {

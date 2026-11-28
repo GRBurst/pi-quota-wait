@@ -17,8 +17,11 @@ type Headers = Readonly<Record<string, string>>;
 
 const defined = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 
+// Decimal notation only: Number() would read "0x10" and "0b11" as numbers.
+const DECIMAL = /^\s*[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?\s*$/i;
+
 const numberOf = (raw: string | undefined): number | undefined => {
-  if (raw === undefined || raw.trim() === "") return undefined;
+  if (raw === undefined || !DECIMAL.test(raw)) return undefined;
   const n = Number(raw);
   return Number.isFinite(n) ? n : undefined;
 };
@@ -58,7 +61,9 @@ function claimOf(raw: string | undefined): { window: WindowId; scope?: string } 
 
 const isExhausted = (r: Reading): boolean => r.status === "rejected" || (r.utilization ?? 0) >= 1;
 
-export function fromHeaders(h: Headers, at: number): FailureEvidence {
+// Header names are case-insensitive (HTTP); the adapter reads them lowercase.
+export function fromHeaders(raw: Headers, at: number): FailureEvidence {
+  const h: Headers = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k.toLowerCase(), v]));
   const readings = WINDOWS.flatMap((w) => windowReading(h, w, at) ?? []);
   const decisive = Object.keys(h).some((k) => k.startsWith(PREFIX));
 
