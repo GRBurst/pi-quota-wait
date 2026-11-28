@@ -25,6 +25,10 @@ test("enabled alone differs from the defaults only in enabled", () => {
   assert.deepEqual(parseSettings({ enabled: true }), { ok: true, settings: { ...R26_DEFAULTS, enabled: true } });
 });
 
+test("maxWaitMs up to 7 days is accepted (L5)", () => {
+  assert.equal(parseSettings({ maxWaitMs: 604_800_000 }).ok, true);
+});
+
 test("every key takes its value", () => {
   const all = {
     enabled: true,
@@ -64,6 +68,8 @@ const INVALID: readonly (readonly [unknown, string])[] = [
   [null, "settings"],
   [{ maxWait: 1 }, "maxWait"],
   [{ maxWaitMs: 0 }, "maxWaitMs"],
+  [{ maxWaitMs: 604_800_001 }, "maxWaitMs"],
+  [{ maxWaitMs: 8.64e15 }, "maxWaitMs"],
   [{ maxWaitMs: 1.5 }, "maxWaitMs"],
   [{ maxWaitMs: "60000" }, "maxWaitMs"],
   [{ maxWaitMs: Number.NaN }, "maxWaitMs"],

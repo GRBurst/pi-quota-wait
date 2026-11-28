@@ -50,6 +50,11 @@ const integerFrom = (min: number): Reader<number> => ({
   read: (raw) => (isInteger(raw, min) ? { value: raw } : undefined),
 });
 
+const integerIn = (min: number, max: number): Reader<number> => ({
+  expects: `an integer from ${min} to ${max}`,
+  read: (raw) => (isInteger(raw, min) && raw <= max ? { value: raw } : undefined),
+});
+
 const providers: Reader<readonly ProviderId[]> = {
   expects: `a non-empty array of ${PROVIDERS.join(", ")}`,
   read: (raw) => {
@@ -67,10 +72,14 @@ const jitter: Reader<readonly [number, number]> = {
   },
 };
 
+// The longest quota window is 7 days; a longer wait is a bad setting (QW1 review L5:
+// it could carry a wake time past the Date range).
+const MAX_WAIT_MS = 7 * 24 * 60 * 60 * 1000;
+
 const READERS: { [K in keyof Settings]: Reader<Settings[K]> } = {
   enabled: flag,
   providers,
-  maxWaitMs: integerFrom(1),
+  maxWaitMs: integerIn(1, MAX_WAIT_MS),
   marginMs: integerFrom(0),
   jitterMs: jitter,
   staggerMs: integerFrom(0),
