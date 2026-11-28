@@ -1,0 +1,75 @@
+# pi-quota-wait: rules for agents
+
+A pi extension (TypeScript, run uncompiled by pi) that turns an exhausted
+subscription quota window into a timed pause and resume. Layout: a pure core
+(`extensions/quota-wait/core/`: no I/O, no clock, no pi values) and, later, an
+imperative shell and the pi hooks next to it. Markdown lives under `docs/`,
+except this file and `README.md`.
+
+## Commands
+
+If a sandbox denies `~/.cache/nix`, point `XDG_CACHE_HOME` and
+`XDG_DATA_HOME` at a writable cache directory before running `nix`.
+
+The flake is read through git, so Nix sees only files in the index:
+`git add` a new file before building.
+
+Unit tests while developing (Node 22.6 or later):
+
+    node --test --experimental-strip-types test/*.test.ts
+
+Checks, one capped `nix build` each; never `nix flake check` without a memory cap:
+
+    F=git+file://$PWD o=(--option eval-cache false) cap=$((20 * 1024 * 1024))
+    names=$( (ulimit -v $cap && exec timeout -s KILL 300 nix eval --json "$F#checks.x86_64-linux" --apply builtins.attrNames "${o[@]}") ) &&
+      names=$(jq -er '.[]' <<<"$names") || echo "LISTING FAILED"
+    for c in $names; do
+      (ulimit -v $cap && exec timeout -s KILL 900 nix build --no-link -L "$F#checks.x86_64-linux.$c" "${o[@]}") || echo "FAILED $c"
+    done
+
+Formatter: Alejandra. `nix build "$F#formatter.x86_64-linux" --no-link --print-out-paths`,
+then `<out>/bin/alejandra <files>`.
+
+Commits are unsigned: `git -c commit.gpgsign=false commit`.
+
+## Checks
+
+| Check | What it holds |
+|---|---|
+| `unit` | `node --test` over `test/*.test.ts`, run while the package builds (`package.nix`) |
+| `typecheck` | `tsc --strict` over `extensions/` and `test/` (`test/*.types.ts` are compiled, never run) |
+| `typecheck-harness` | the type check's runner accepts a clean tree and rejects an implicit any, a wrong use of pi's declarations and an empty tree |
+| `npm-deps` | the toolchain installed from `checks/npm/package-lock.json` is what `package.json` there declares |
+| `leak`, `leak-selftest` | the leak scan below, and its own self-test |
+
+pi's types for the type check come from the npm package
+`@earendil-works/pi-coding-agent`, pinned in `checks/npm` to the minimum pi
+the extension supports (1.6.1), through the committed lock: no pi flake input
+and no pi build. A pi flake input for the end-to-end checks (real pi, offline)
+joins when those exist; it serves them only.
+
+Change `checks/npm/package.json`, then `npm install --package-lock-only
+--ignore-scripts` there, then set `npmDepsHash` in `checks/npm/default.nix` to
+the hash a build with `lib.fakeHash` reports.
+
+## Rules
+
+- Tests first: every change starts with a failing check; a new check is seen red once.
+- The core imports nothing at runtime beyond `node:*` and relative paths;
+  `core/settings.ts` and `core/events.ts` import nothing at all (pi-setup runs
+  the settings parser with bare node, consumers copy the event types). Only
+  `index.ts` imports a value from pi; every other file uses `import type`.
+- The sources hold no `tsconfig.json` and no `node_modules`.
+- The event contract (`core/events.ts`, channel `quota-wait:v1`) is frozen: a
+  change only adds optional fields; removing a field or changing its meaning
+  bumps `v`.
+- The leak check scans every tracked file, without exclusion: no e-mail
+  addresses (any case), home paths of named users (`/home/<name>`, quoted or
+  not), `git+ssh` URLs, private (RFC 1918) or Tailscale (CGNAT /10)
+  addresses, LAN host URLs (`http://<one-label host>`, not `localhost`) or
+  names under `.local`, `.lan`, `.home.arpa`, `.ts.net`; a worktree's `.git`
+  file is skipped. Fixtures use the user `u` and hosts `localhost`,
+  `*.invalid` or one letter.
+- Work in a worktree under `.worktrees/` (gitignored) for anything beyond a
+  single task; remove it after the merge.
+- `flake.lock` changes only when a task needs it.

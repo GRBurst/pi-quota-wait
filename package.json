@@ -1,0 +1,12 @@
+{
+  "name": "pi-quota-wait",
+  "version": "0.1.0",
+  "description": "A pi extension that turns an exhausted subscription quota window into a timed pause and resume",
+  "type": "module",
+  "license": "MIT",
+  "pi": {
+    "extensions": [
+      "extensions/quota-wait/index.ts"
+    ]
+  }
+}

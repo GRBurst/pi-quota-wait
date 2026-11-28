@@ -1,0 +1,4 @@
+.worktrees/
+result
+result-*
+node_modules/

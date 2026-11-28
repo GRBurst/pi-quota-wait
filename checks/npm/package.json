@@ -1,0 +1,12 @@
+{
+  "name": "pi-quota-wait-test-deps",
+  "version": "0",
+  "private": true,
+  "description": "The type check's toolchain: typescript, @types/node and pi's own packages (its declarations), pinned by the committed lock",
+  "type": "module",
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.6.1",
+    "@types/node": "25.9.1",
+    "typescript": "6.0.3"
+  }
+}
