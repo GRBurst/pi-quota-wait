@@ -6,6 +6,21 @@ subscription quota window into a timed pause and resume. Layout: a pure core
 imperative shell and the pi hooks next to it. Markdown lives under `docs/`,
 except this file and `README.md`.
 
+## Layout
+
+The pure core, `extensions/quota-wait/core/` (tests in `test/`, one file per module):
+
+| Module | Holds |
+|---|---|
+| `events.ts` | the event contract v1 and its constructors |
+| `settings.ts` | the settings keys, defaults and strict validation |
+| `classify.ts` | is a failed message a rate limit (`rateLimitLike`) |
+| `windows.ts` | readings, exhausted windows, `binding` (the window to wait for) |
+| `adapter.ts`, `adapters/anthropic.ts` | per-provider reading of failure headers and the usage payload |
+| `decide.ts` | wait, skip, probe or not ours, from the evidence chain |
+| `coordinator.ts` | the reducer for many sessions waiting for one reset (episodes: armed, lead-out, open) |
+| `restart.ts` | the open-record rule and the restart decision |
+
 ## Commands
 
 If a sandbox denies `~/.cache/nix`, point `XDG_CACHE_HOME` and
