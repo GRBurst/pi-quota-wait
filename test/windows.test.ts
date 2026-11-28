@@ -105,7 +105,7 @@ test("latest reset binds (property)", () => {
   }
 });
 
-test("isExhausted: rejected, or utilization at the threshold (one definition, L6)", () => {
+test("isExhausted: rejected, or utilization at the threshold", () => {
   const r = (o: Partial<Reading>): Reading => ({ provider: "anthropic", window: "5h", resetAt: 1, observedAt: 0, ...o });
   assert.equal(isExhausted(r({ status: "rejected" }), 1), true);
   assert.equal(isExhausted(r({ status: "allowed", utilization: 1 }), 1), true);

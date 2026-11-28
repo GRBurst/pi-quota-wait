@@ -1,7 +1,7 @@
 # The type check's toolchain from the committed lock (./package.json,
 # ./package-lock.json): typescript, @types/node and pi's own packages, whose
 # declarations the extension is checked against. pi's version here is the
-# minimum the extension supports (spec R43); the locked npm package stands in
+# minimum the extension supports; the locked npm package stands in
 # for the pi derivation until the end-to-end checks bring one.
 {
   lib,

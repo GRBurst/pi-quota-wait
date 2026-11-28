@@ -45,7 +45,7 @@ test("claim only: an unknown claim yields no reading; the failure is decisive an
   assert.deepEqual(e, { decisive: true, rejected: true, readings: [] });
 });
 
-test("a rejected window without its own reset takes the unified reset, then retry-after (R12)", () => {
+test("a rejected window without its own reset takes the unified reset,, then retry-after", () => {
   const unified = fromHeaders({ [`${P}status`]: "rejected", [`${P}5h-status`]: "rejected", [`${P}reset`]: "1795734000" }, AT);
   assert.deepEqual(unified.readings, [{ provider: "anthropic", window: "5h", status: "rejected", resetAt: 1_795_734_000_000, observedAt: AT }]);
   const retry = fromHeaders({ [`${P}5h-status`]: "rejected", "retry-after": "120" }, 0);
@@ -101,7 +101,7 @@ test("malformed headers yield no reading", () => {
   assert.equal("utilization" in e.readings[0]!, false);
 });
 
-test("header names are read whatever their case (L4)", () => {
+test("header names are read whatever their case", () => {
   const upper = fromHeaders(
     { "Anthropic-Ratelimit-Unified-Status": "rejected", "Anthropic-Ratelimit-Unified-5h-Status": "rejected", "Anthropic-Ratelimit-Unified-5h-Reset": "1795734000" },
     AT,

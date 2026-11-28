@@ -145,7 +145,7 @@ const lastStep = (s: CoordState, i: Input): Run => step(s, i);
 const three = [join(0, 1, 100_000, 7), join(1, 2, 100_000, 8), join(2, 3, 100_000, 9)];
 const released = (fx: readonly Effect[]) => releases(fx).map((r) => [r.waitId, r.role]);
 
-test("a reset at most a second later is the same reset: no re-arm (L3)", () => {
+test("a reset at most a second later is the same reset: no re-arm", () => {
   const first = step(initial, join(0, 1, 100_000, 7)).s;
   const same = step(first, join(700, 2, 100_700, 9));
   assert.deepEqual(same.fx.filter((e) => e.e === "rearmed"), []);

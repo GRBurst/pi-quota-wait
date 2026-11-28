@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULTS, parseSettings } from "../extensions/quota-wait/core/settings.ts";
 
-const R26_DEFAULTS = {
+const DEFAULTS_TABLE = {
   enabled: false,
   providers: ["anthropic"],
   maxWaitMs: 21_600_000,
@@ -15,17 +15,17 @@ const R26_DEFAULTS = {
   resumeAfterRestart: false,
 };
 
-test("defaults: a missing file and an empty table are the R26 defaults", () => {
-  assert.deepEqual(parseSettings(undefined), { ok: true, settings: R26_DEFAULTS });
-  assert.deepEqual(parseSettings({}), { ok: true, settings: R26_DEFAULTS });
-  assert.deepEqual(DEFAULTS, R26_DEFAULTS);
+test("defaults: a missing file and an empty table are the documented defaults", () => {
+  assert.deepEqual(parseSettings(undefined), { ok: true, settings: DEFAULTS_TABLE });
+  assert.deepEqual(parseSettings({}), { ok: true, settings: DEFAULTS_TABLE });
+  assert.deepEqual(DEFAULTS, DEFAULTS_TABLE);
 });
 
 test("enabled alone differs from the defaults only in enabled", () => {
-  assert.deepEqual(parseSettings({ enabled: true }), { ok: true, settings: { ...R26_DEFAULTS, enabled: true } });
+  assert.deepEqual(parseSettings({ enabled: true }), { ok: true, settings: { ...DEFAULTS_TABLE, enabled: true } });
 });
 
-test("maxWaitMs up to 7 days is accepted (L5)", () => {
+test("maxWaitMs up to 7 days is accepted", () => {
   assert.equal(parseSettings({ maxWaitMs: 604_800_000 }).ok, true);
 });
 

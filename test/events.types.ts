@@ -31,7 +31,7 @@ export const restartSource: Source = "restart-record";
 // @ts-expect-error a cancelled end names its reason
 endEvent({ ...who, waitId: "w", window: "5h", resetAt: 1, waitedMs: 1, rearms: 0, role: "lead", mode: "hold", outcome: "cancelled" }, 0);
 
-// @ts-expect-error "state-file" is not a source (design r3)
+// @ts-expect-error "state-file" is not a source
 export const removedSource: Source = "state-file";
 
 // @ts-expect-error the registry is v1

@@ -72,8 +72,8 @@ const jitter: Reader<readonly [number, number]> = {
   },
 };
 
-// The longest quota window is 7 days; a longer wait is a bad setting (QW1 review L5:
-// it could carry a wake time past the Date range).
+// The longest quota window is 7 days; a longer wait could carry a wake time
+// past the Date range.
 const MAX_WAIT_MS = 7 * 24 * 60 * 60 * 1000;
 
 const READERS: { [K in keyof Settings]: Reader<Settings[K]> } = {

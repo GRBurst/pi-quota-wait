@@ -10,7 +10,7 @@ const MODELS = ["claude-opus-5-5", "claude-sonnet-4-6"];
 const queuedIds = (s: CoordState): Set<string> =>
   new Set(Object.values(s.episodes).flatMap((ep) => ep.queue.map((w) => w.waitId)));
 
-// When something is next due to happen to an episode, by the rules of the spec.
+// When something is next due to happen to an episode, by the coordinator's rules.
 const dueOf = (ep: Episode, staggerMs: number, leadTimeoutMs: number): number => {
   if (ep.phase === "armed") return ep.wakeAt;
   if (ep.phase === "lead-out") return ep.leadAt + leadTimeoutMs;
@@ -96,7 +96,7 @@ function scenario(seed: number): void {
 
     for (const key of latestReset.keys()) if (s.episodes[key] === undefined) latestReset.delete(key);
     for (const ep of Object.values(s.episodes)) {
-      // The episode waits for a reset within the re-arm tolerance of the latest one (L3).
+      // The episode waits for a reset within the re-arm tolerance of the latest one.
       const latest = latestReset.get(ep.key) ?? Number.NaN;
       assert.ok(ep.exhausted.resetAt <= latest && latest - ep.exhausted.resetAt <= REARM_TOLERANCE_MS, `${note}: an episode waits for the latest reset ${ep.exhausted.resetAt} vs ${latest}`);
       const was = pre.episodes[ep.key];
