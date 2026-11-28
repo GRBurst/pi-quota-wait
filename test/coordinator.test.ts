@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  armedEpisode,
+  evidenceEpisode,
   initial,
   isArmed,
   reduce,
@@ -98,21 +98,22 @@ test("distinct windows are distinct episodes; the timer is the earliest due time
   assert.deepEqual(timers(run.fx), [55_003]);
 });
 
-test("armedEpisode: before the reset, applicable, latest reset", () => {
+test("evidenceEpisode: before the reset, applicable, latest reset", () => {
   let s = step(initial, join(0, 1, 100_000, 7)).s;
-  assert.deepEqual(armedEpisode(s, "anthropic", OPUS, 99_999), exhausted(100_000));
-  assert.equal(armedEpisode(s, "anthropic", OPUS, 100_000), undefined);
-  assert.equal(armedEpisode(s, "elsewhere", OPUS, 0), undefined);
+  assert.deepEqual(evidenceEpisode(s, "anthropic", OPUS, 99_999), exhausted(100_000));
+  assert.equal(evidenceEpisode(s, "anthropic", OPUS, 100_000), undefined);
+  assert.equal(evidenceEpisode(s, "elsewhere", OPUS, 0), undefined);
   s = step(s, join(0, 2, 200_000, 7, { window: "7d", scope: "opus" })).s;
-  assert.equal(armedEpisode(s, "anthropic", OPUS, 0)?.resetAt, 200_000);
-  assert.equal(armedEpisode(s, "anthropic", SONNET, 0)?.resetAt, 100_000);
+  assert.equal(evidenceEpisode(s, "anthropic", OPUS, 0)?.resetAt, 200_000);
+  assert.equal(evidenceEpisode(s, "anthropic", SONNET, 0)?.resetAt, 100_000);
 });
 
-test("armedEpisode also sees an episode whose lead is out", () => {
+test("a lead-out episode is no evidence, though it is still armed", () => {
   let s = step(initial, join(0, 1, 100_000, 7)).s;
   s = step(s, { t: "tick", at: 105_007 }).s;
   assert.equal(s.episodes[KEY]?.phase, "lead-out");
-  assert.equal(armedEpisode(s, "anthropic", OPUS, 50_000)?.resetAt, 100_000);
+  assert.equal(evidenceEpisode(s, "anthropic", OPUS, 105_007), undefined);
+  assert.equal(isArmed(s, "anthropic"), true);
 });
 
 test("isArmed: armed and lead-out, per provider", () => {
@@ -303,5 +304,5 @@ test("an open episode is no longer armed", () => {
   const opened = play(...three, tickAt(WAKE), successAt(WAKE + 10));
   assert.equal(opened.s.episodes[KEY]?.phase, "open");
   assert.equal(isArmed(opened.s, "anthropic"), false);
-  assert.equal(armedEpisode(opened.s, "anthropic", OPUS, 0), undefined);
+  assert.equal(evidenceEpisode(opened.s, "anthropic", OPUS, 0), undefined);
 });

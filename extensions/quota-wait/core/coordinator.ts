@@ -180,11 +180,12 @@ export function reduce(s: CoordState, i: Input, cfg: Cfg): { s: CoordState; fx: 
 // Armed: waiting for its wake time or for its lead to come back.
 const isArmedEpisode = (ep: Episode): boolean => ep.phase === "armed" || ep.phase === "lead-out";
 
-// The exhausted window of an armed episode that binds this model and resets in
-// the future: the latest such reset.
-export function armedEpisode(s: CoordState, provider: string, model: string, now: number): Exhausted | undefined {
+// Evidence for a wait: the exhausted window of an episode still in `armed`
+// (not `lead-out`: a released lead is no evidence) that binds this model and
+// resets in the future; the latest such reset.
+export function evidenceEpisode(s: CoordState, provider: string, model: string, now: number): Exhausted | undefined {
   return Object.values(s.episodes)
-    .filter((ep) => isArmedEpisode(ep) && ep.exhausted.provider === provider && appliesTo(ep.exhausted.scope, model) && ep.exhausted.resetAt > now)
+    .filter((ep) => ep.phase === "armed" && ep.exhausted.provider === provider && appliesTo(ep.exhausted.scope, model) && ep.exhausted.resetAt > now)
     .map((ep) => ep.exhausted)
     .reduce<Exhausted | undefined>((latest, x) => (latest === undefined || x.resetAt > latest.resetAt ? x : latest), undefined);
 }
