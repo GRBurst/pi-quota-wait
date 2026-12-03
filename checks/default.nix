@@ -46,6 +46,7 @@ in {
   e2e-abort = e2e "abort";
   e2e-steer = e2e "steer";
   e2e-child = e2e "child";
+  e2e-restart = e2e "restart";
   # The citations test over every tracked file (the unit build sees only the
   # package's sources): the flake's own source is the git-tracked tree.
   citations = pkgs.runCommand "citations" {nativeBuildInputs = [pkgs.nodejs];} ''

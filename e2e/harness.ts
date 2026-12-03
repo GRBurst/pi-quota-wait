@@ -6,7 +6,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Fake, Logged, Script } from "./fake-anthropic.ts";
+import { serve, type Fake, type Logged, type Script } from "./fake-anthropic.ts";
 
 /** A built-in Anthropic model of the pinned pi. */
 export const MODEL = "claude-haiku-4-5";
@@ -83,6 +83,14 @@ export class Rpc {
   has(pred: (l: Record<string, unknown>) => boolean): boolean {
     return this.lines.some(pred);
   }
+  /** pi sent `signal`, killed after `timeoutMs`. */
+  async kill(signal: NodeJS.Signals, timeoutMs = 15_000): Promise<Ran> {
+    this.child.kill(signal);
+    const timer = setTimeout(() => this.child.kill("SIGKILL"), timeoutMs);
+    const r = await this.exited;
+    clearTimeout(timer);
+    return r;
+  }
   /** stdin closed (pi shuts down in order), killed after `timeoutMs`. */
   async quit(timeoutMs = 15_000): Promise<Ran> {
     this.child.stdin.end();
@@ -106,6 +114,8 @@ export class Harness {
   readonly fake: Fake;
   readonly pi: string;
   private readonly children: ChildProcessWithoutNullStreams[] = [];
+  private readonly variants: { name: string; h: Harness }[] = [];
+  private setupOf?: { c: Case; enabled: boolean };
 
   constructor(dir: string, fake: Fake, pi: string) {
     this.dir = dir;
@@ -121,6 +131,7 @@ export class Harness {
 
   /** The agent dir: OAuth credentials, the fake server, pi's and quota-wait's settings. */
   setup(c: Case, enabled: boolean): void {
+    this.setupOf = { c, enabled };
     for (const d of [this.agentDir, this.sessions, this.work, join(this.dir, "home"), join(this.agentDir, "quota-wait")]) mkdirSync(d, { recursive: true });
     const json = (file: string, v: unknown): void => writeFileSync(join(this.agentDir, file), `${JSON.stringify(v, null, 2)}\n`);
     json("auth.json", { anthropic: { type: "oauth", access: "sk-ant-oat01-e2e", refresh: "r", expires: 4102444800000 } });
@@ -227,9 +238,31 @@ export class Harness {
     return pred();
   }
 
-  /** Every pi this harness started, killed. */
-  stop(): void {
+  /**
+   * A fresh agent dir and fake server under this harness, set up alike: one of
+   * a case's scenarios run side by side. Its checks count as this harness's,
+   * prefixed with `name`.
+   */
+  async variant(name: string): Promise<Harness> {
+    const s = this.setupOf;
+    if (s === undefined) throw new Error("a variant before the setup");
+    const dir = join(this.dir, name);
+    mkdirSync(dir, { recursive: true });
+    const v = new Harness(dir, await serve(s.c.script, join(dir, "requests.jsonl")), this.pi);
+    v.setup(s.c, s.enabled);
+    this.variants.push({ name, h: v });
+    return v;
+  }
+
+  /** Every pi this harness and its variants started, killed; the variants' servers closed and their checks taken over. */
+  async stop(): Promise<void> {
     for (const c of this.children) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
+    for (const { name, h } of this.variants) {
+      await h.stop();
+      await h.fake.close();
+      this.notes.push(...h.notes.map((n) => `[${name}] ${n}`));
+      this.failures.push(...h.failures.map((x) => `[${name}] ${x}`));
+    }
   }
 }
 

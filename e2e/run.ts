@@ -26,7 +26,7 @@ try {
 } catch (err) {
   h.failures.push(`the case threw: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
 } finally {
-  h.stop();
+  await h.stop();
   await fake.close();
 }
 for (const n of h.notes) console.log(`${label}: ok ${n}`);
