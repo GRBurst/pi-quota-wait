@@ -69,7 +69,7 @@ Commits are unsigned: `git -c commit.gpgsign=false commit`.
 
 | Check | What it holds |
 |---|---|
-| `unit` | `node --test` over `test/*.test.ts`, run while the package builds (`package.nix`) |
+| `unit` | `node --test` over `test/*.test.ts`, run while the package builds (`package.nix`; its source holds `README.md`, `docs/` and this file for the tests that read them) |
 | `typecheck` | `tsc --strict` over `extensions/`, `test/` and `e2e/` (`test/*.types.ts` are compiled, never run) |
 | `typecheck-harness` | the type check's runner accepts a clean tree and rejects an implicit any, a wrong use of pi's declarations and an empty tree |
 | `npm-deps` | the toolchain installed from `checks/npm/package-lock.json` is what `package.json` there declares |
@@ -105,7 +105,8 @@ header is the case's reset in Unix seconds) and logging every request. The
 harness (`e2e/harness.ts`) gives pi a fresh agent dir (OAuth credentials,
 `models.json` pointing at the fake, quota-wait's settings enabled with
 `marginMs` 0 and `jitterMs` [0, 200]), loads quota-wait and `e2e/probe-ext.ts`
-(it appends every `quota-wait:v1` event to `$QW_EVENTS`) with `-e` and
+(it appends every `quota-wait:v1` event to `$QW_EVENTS` and every status a
+session sets to `$QW_STATUS`) with `-e` and
 nothing discovered, and exits 0 iff every `check` of the case held.
 `checks/e2e.nix` runs each case as written (it must pass) and with
 `--disabled` (quota-wait off: it must fail). Locally, with `TMPDIR` set to a
@@ -130,6 +131,10 @@ the hash a build with `lib.fakeHash` reports.
   the settings parser with bare node, consumers copy the event types). Only
   `index.ts` imports a value from pi; every other file uses `import type`.
 - The sources hold no `tsconfig.json` and no `node_modules`.
+- `docs/settings.md` and `docs/events.md` are what consumers read: a
+  settings key or an event type changes with its document
+  (`test/docs.test.ts`: a row per key with its default, the contract quoted
+  verbatim from `core/events.ts`, README links both).
 - The event contract (`core/events.ts`, channel `quota-wait:v1`) is frozen: a
   change only adds optional fields; removing a field or changing its meaning
   bumps `v`.
