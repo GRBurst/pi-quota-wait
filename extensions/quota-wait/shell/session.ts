@@ -14,7 +14,7 @@ import { CHANNEL, endEvent, skipEvent, startEvent, type CancelReason, type Mode,
 import { isChildSessionFile, openRecord, restartDecision, type BranchEntry, type RecordData } from "../core/restart.ts";
 import type { Parsed, ProviderId, Settings } from "../core/settings.ts";
 import { episodeKey, type Exhausted } from "../core/windows.ts";
-import { processDeps, runtime, settingsOnce, type ProcessDeps, type Runtime } from "./process.ts";
+import { describe, processDeps, runtime, settingsOnce, type ProcessDeps, type Runtime } from "./process.ts";
 import { appendClose, appendOpen } from "./record.ts";
 import { showWait, type Shown } from "./ui.ts";
 
@@ -242,9 +242,14 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
       }
       shown = showWait(ctx, a.isChild, view, deps.stderr);
     });
-    shown?.clear(release.outcome);
     signal?.removeEventListener("abort", onAbort);
     st.current = undefined;
+    try {
+      shown?.clear(release.outcome);
+    } catch (err) {
+      // A stale display ends no wait: the end and the resume still follow.
+      console.warn(`quota-wait: a wait's display failed: ${describe(err)}`);
+    }
     const at = abortAt ?? clock.now();
     const { role, rearms, resetAt } = release;
     const end: EndFields = { ...who, waitId, window, scope, resetAt, rearms, role, mode: w.mode, waitedMs: at - since };

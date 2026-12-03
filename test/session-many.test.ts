@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import type { QuotaWaitEvent } from "../extensions/quota-wait/core/events.ts";
 import { REARM_TOLERANCE_MS } from "../extensions/quota-wait/core/coordinator.ts";
 import { ABORT_GRACE_MS, stateOf } from "../extensions/quota-wait/shell/session.ts";
@@ -314,4 +314,35 @@ test("event invariants (property)", async () => {
   // The scenarios reach every outcome and every case of the model.
   for (const x of ["lead", "follower", "resumed", "abort", "shutdown", "model-switch", "command", "skip:no-reset", "skip:loop"]) assert.ok(seen.has(x), x);
   for (const x of ["continuation", "no continuation after a later failure", "no continuation", "failure after a cancel", "rearm"]) assert.ok(reached.has(x), x);
+});
+
+test("a display that fails to clear still ends the wait", async () => {
+  const warn = mock.method(console, "warn", () => {});
+  try {
+    const k = kit();
+    const s = await open(k);
+    const setStatus = s.ctx.ui.setStatus;
+    s.ctx.ui.setStatus = (...args: unknown[]) => {
+      if (args[1] === undefined) throw new Error("stale ctx");
+      setStatus(...args);
+    };
+    const { turn } = await failTurn(s);
+    await k.clock.advance(RESET - START);
+    assert.equal(await settled(turn), true);
+    assert.deepEqual(
+      events(s).map((e) => (e.type === "end" ? e.outcome : e.type)),
+      ["start", "resumed"],
+    );
+    assert.equal(stateOf(s.pi)?.current, undefined, "the session waits no more");
+    await s.fire("after_provider_response", { status: 200, headers: ALLOWED });
+    const warming = await s.fire("cache_warming_decision", { warmCost: 1, missCost: 2, continuationProbability: 0.5, action: "warm" });
+    assert.equal(warming[0], undefined, "warming goes on");
+    assert.deepEqual(
+      warn.mock.calls.map((c) => c.arguments),
+      [["quota-wait: a wait's display failed: stale ctx"]],
+    );
+    await s.dispose();
+  } finally {
+    warn.mock.restore();
+  }
 });

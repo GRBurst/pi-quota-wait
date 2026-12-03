@@ -300,3 +300,25 @@ test("esc never resumes", async () => {
   assert.deepEqual(again.sent, []);
   await again.dispose();
 });
+
+test("a cancelled restart waiter leaves the next run's holds alone", async () => {
+  const causes: [string, (k: Kit, s: FakeSession) => Promise<unknown>][] = [
+    ["command", async (k) => k.rt.cancelAll("command")],
+    ["model switch", (_k, s) => s.fire("model_select", { model: { provider: "anthropic", id: "x" }, source: "set" })],
+  ];
+  for (const [name, cancel] of causes) {
+    const branch = await quitDuringHold(kit({ resumeAfterRestart: true }));
+    const k = kit({ resumeAfterRestart: true });
+    const s = await open(k, { sessionId: "s2", branch });
+    await k.clock.advance(0);
+    await cancel(k, s);
+    const { turn } = await failTurn(s);
+    assert.equal(await settled(turn), false, `${name}: the next run's failure holds`);
+    assert.deepEqual(
+      events(s).map(brief).at(-1),
+      { type: "start", mode: "hold", source: "failure-headers" },
+      name,
+    );
+    await s.dispose();
+  }
+});

@@ -1,4 +1,4 @@
-import { test, beforeEach } from "node:test";
+import { test, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULTS, type Settings } from "../extensions/quota-wait/core/settings.ts";
 import { startEvent } from "../extensions/quota-wait/core/events.ts";
@@ -182,4 +182,21 @@ test("observe keeps the latest reading per window; lastKnown is per provider", (
   rt.observe("anthropic", [r(0.1, 0)]);
   assert.deepEqual(rt.lastKnown("anthropic"), [r(0.99, 2)]);
   assert.deepEqual(rt.lastKnown("other"), []);
+});
+
+test("onWake isolation: what onWake throws is logged", () => {
+  const warn = mock.method(console, "warn", () => {});
+  try {
+    const rt = createRuntime(deps(fakeClock()), settings);
+    void rt.join(request("w1", START + 60_000), () => {
+      throw new Error("stale ctx");
+    });
+    assert.deepEqual(
+      warn.mock.calls.map((c) => c.arguments),
+      [["quota-wait: a wait's display or record failed: stale ctx"]],
+    );
+    rt.cancelAll("command");
+  } finally {
+    warn.mock.restore();
+  }
 });

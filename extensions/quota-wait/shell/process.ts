@@ -92,14 +92,16 @@ type Waiter = Outcome & {
 };
 
 const iso = (ms: number): string => new Date(ms).toISOString();
+export const describe = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 // A session's onWake failure is its own: the other effects of the same input,
 // the next timer and the join itself go on.
 function tell(w: Waiter, wake: Wake): void {
   try {
     w.onWake(wake);
-  } catch {
+  } catch (err) {
     // The session's display or record failed; its wait goes on.
+    console.warn(`quota-wait: a wait's display or record failed: ${describe(err)}`);
   }
 }
 
@@ -256,8 +258,6 @@ export function runtime(deps: ProcessDeps, settings: Settings): Runtime {
   shared.__quotaWait_v1 ??= own.runtime.registry;
   return own.runtime;
 }
-
-const describe = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 // `<agentDir>/quota-wait/settings.json`, read once per process: a change applies
 // after a restart of pi, not after a reload. A file that cannot be read or
