@@ -10,6 +10,7 @@ const RESET_MS = 15_000;
 const TASK = "child task";
 const ERROR_NOTICE = "entered the error state";
 const actor = process.env.QW_ACTOR;
+const SPAWN = { name: "spawn_subagent", input: { name: "kid", systemPrompt: "You help.", message: TASK } };
 
 const c: Case = {
   script: {
@@ -19,9 +20,11 @@ const c: Case = {
       { ...limited(RESET_MS), matchUser: TASK },
       { matchUser: TASK, status: 200, text: "child done" },
       // The parent: its first request spawns the child, every later one waits for the reset.
-      // The spawn waits until the actor has read the models (it reads them in the background at
-      // load, and a spawn before that fails with "unknown model").
-      { matchLastUser: "start the child", status: 200, delayMs: 3000, tool: { name: "spawn_subagent", input: { name: "kid", systemPrompt: "You help.", message: TASK } } },
+      // pi-actor-subagents reads the models in the background at load, and a spawn before that
+      // fails with "unknown model" (an upstream race): the spawn comes a second late, and one
+      // that still fails is spawned again.
+      { matchLastUser: "start the child", status: 200, delayMs: 1000, tool: SPAWN },
+      { matchLastUser: "unknown model", status: 200, delayMs: 1000, tool: SPAWN },
       limited(RESET_MS),
       { status: 200, text: "ok" },
     ],
@@ -46,9 +49,9 @@ const c: Case = {
     h.check(resumed.length === 2, `both resume (got ${ev.filter((e) => e.type === "end").map((e) => `${e.outcome} ${e.reason ?? ""}`).join(", ")})`);
     const childStatus = h.statuses().filter((s) => s.session.includes(`${"/"}subagents${"/"}`) && s.key === "quota-wait");
     h.check(childStatus.some((s) => s.text?.includes("⏳") === true), `the child's roster status shows the wait (got ${JSON.stringify(childStatus.map((s) => s.text))})`);
-    h.check(childStatus.at(-1)?.text === undefined, "and is cleared after it");
+    h.check(childStatus.length > 0 && childStatus.at(-1)?.text === undefined, "and is cleared after it");
     const noticed = pi.lines.some((l) => JSON.stringify(l).includes(ERROR_NOTICE)) || h.requests().some((q) => q.users.some((u) => u.includes(ERROR_NOTICE)));
-    h.check(!noticed, "the parent hears of no error of the child");
+    h.check(childStatus.length > 0 && !noticed, "the parent hears of no error of the child");
     await pi.quit();
   },
 };

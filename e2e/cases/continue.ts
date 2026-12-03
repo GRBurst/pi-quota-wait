@@ -15,9 +15,8 @@ const c: Case = {
     ],
   },
   async run(h) {
+    // Two requests (resumedOnce): pi did not retry this text itself.
     resumedOnce(h, await h.print("hi"), RESET_MS);
-    const after = h.requests().filter((q) => q.at >= RESET_MS);
-    h.check(after.length === 1, `one request after the reset (got ${after.length})`);
   },
 };
 

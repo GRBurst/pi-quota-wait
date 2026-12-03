@@ -114,6 +114,7 @@ export class Harness {
   readonly fake: Fake;
   readonly pi: string;
   private readonly children: ChildProcessWithoutNullStreams[] = [];
+  private readonly rpcs: Rpc[] = [];
   private readonly variants: { name: string; h: Harness }[] = [];
   private setupOf?: { c: Case; enabled: boolean };
 
@@ -188,7 +189,15 @@ export class Harness {
 
   /** pi --mode rpc, with more arguments (e.g. --session <file>). */
   rpc(rest: readonly string[] = [], before: readonly string[] = []): Rpc {
-    return new Rpc(this.spawn(this.args(["--mode", "rpc", ...rest], before)));
+    const r = new Rpc(this.spawn(this.args(["--mode", "rpc", ...rest], before)));
+    this.rpcs.push(r);
+    return r;
+  }
+
+  /** The last lines each RPC pi wrote to stderr, this harness's and its variants'. */
+  stderrTails(lines = 5): string[] {
+    const own = this.rpcs.flatMap((r, i) => (r.stderr.trim() === "" ? [] : [`pi #${i + 1}: ${r.stderr.trim().split("\n").slice(-lines).join(" | ")}`]));
+    return [...own, ...this.variants.flatMap(({ name, h }) => h.stderrTails(lines).map((s) => `[${name}] ${s}`))];
   }
 
   events(): Event[] {
@@ -276,8 +285,9 @@ export const failedTurns = (entries: readonly Entry[]): number[] =>
 
 /**
  * What every print-mode case that resumes holds: pi exits 0 with "ok", one
- * wait (from the failure's headers) that resumed, a request after the reset,
- * and the last request without the failed turn.
+ * wait (from the failure's headers) that resumed, exactly two requests (the
+ * failed one, and one after the reset: no retry of pi's own before it, no
+ * second resend), and the last request without the failed turn.
  */
 export function resumedOnce(h: Harness, r: Ran, resetMs: number): void {
   h.check(r.code === 0, `pi exits 0 (got ${r.code}${r.code === 0 ? "" : `: ${r.stderr.trim().split("\n").slice(-3).join(" | ")}`})`);
@@ -287,6 +297,6 @@ export function resumedOnce(h: Harness, r: Ran, resetMs: number): void {
   h.check(ev[0]?.source === "failure-headers", "the start's source is the failure's headers");
   h.check(ev[1]?.outcome === "resumed", "the end resumed");
   const reqs = h.requests();
-  h.check(reqs.some((q) => q.at >= resetMs), "a request after the reset");
+  h.check(reqs.length === 2 && (reqs[0]?.at ?? Infinity) < resetMs && (reqs[1]?.at ?? 0) >= resetMs, `two requests, the failed one and one after the reset (at ${reqs.map((q) => q.at).join(", ")})`);
   h.check(reqs.at(-1)?.messages === 1, `the last request has one message, the failed turn dropped (got ${reqs.at(-1)?.messages})`);
 }

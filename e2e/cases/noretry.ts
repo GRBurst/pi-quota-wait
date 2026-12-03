@@ -16,9 +16,6 @@ const c: Case = {
   piSettings: { retry: { enabled: false } },
   async run(h) {
     resumedOnce(h, await h.print("hi"), RESET_MS);
-    const reqs = h.requests();
-    const after = reqs.filter((q) => q.at >= RESET_MS);
-    h.check(reqs.length === 2 && after.length === 1, `two requests, the failed one and one after the reset (got ${reqs.map((q) => q.at).join(", ")})`);
   },
 };
 

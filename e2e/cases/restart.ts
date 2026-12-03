@@ -51,7 +51,8 @@ async function abortThenQuit(h: Harness): Promise<void> {
   const { pi, held } = await holding(h);
   if (!held) return;
   pi.send({ id: "a", type: "abort" });
-  await sleep(3_000);
+  // The abort is an Esc once nothing follows it for a while: its end says so.
+  await h.until(() => h.events().some((e) => e.type === "end"), 10_000);
   const ended = h.events().filter((e) => e.type === "end").map((e) => `${e.outcome} ${e.reason}`);
   h.check(ended.join(",") === "cancelled abort", `the hold ends for "abort" before the quit (got ${ended.join(",") || "nothing"})`);
   await pi.kill("SIGTERM");
@@ -59,6 +60,11 @@ async function abortThenQuit(h: Harness): Promise<void> {
   const file = h.sessionFiles()[0] as string;
   const again = h.rpc(["--session", file]);
   while (h.fake.elapsed() < RESET_MS + 4_000) await sleep(200);
+  // The restarted pi still runs and holds this session: what follows is no vacuous pass.
+  again.send({ id: "s", type: "get_state" });
+  const state = (l: Record<string, unknown>): boolean =>
+    l.type === "response" && l.id === "s" && l.success === true && (l.data as { sessionFile?: unknown } | undefined)?.sessionFile === file;
+  h.check((await h.until(() => again.has(state), 10_000)) && again.child.exitCode === null, "the restarted session runs, on the same file");
   h.check(resumes(h) === 0, `no resume message (got ${resumes(h)})`);
   h.check(!h.events().some((e) => e.type === "start" && e.mode === "restart"), "no restart waiter");
   h.check(lastRecord(h) === "close", `the record stays closed (last: ${lastRecord(h)})`);

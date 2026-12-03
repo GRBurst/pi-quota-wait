@@ -33,6 +33,7 @@ for (const n of h.notes) console.log(`${label}: ok ${n}`);
 for (const f of h.failures) console.log(`${label}: FAIL ${f}`);
 if (h.failures.length > 0) {
   console.log(`${label}: events ${JSON.stringify(h.events())}`);
+  for (const s of h.stderrTails()) console.log(`${label}: stderr ${s}`);
   console.log(`${label}: requests ${JSON.stringify(h.requests().map(({ at, n, messages, lastUser }) => ({ at, n, messages, lastUser })))}`);
   console.log(`${label}: files kept in ${dir}`);
   process.exit(1);

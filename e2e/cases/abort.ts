@@ -22,7 +22,7 @@ const c: Case = {
     const settledAt = pi.arrived[settledAfterAbort()] ?? Date.now();
     const failed = pi.lines.filter((l) => l.type === "message_end" && (l.message as { role?: string } | undefined)?.role === "assistant");
     const stop = (failed.at(-1)?.message as { stopReason?: string } | undefined)?.stopReason;
-    h.check(stop === "error" || stop === "aborted", `the run's last answer failed (stop reason ${stop})`);
+    h.check(stop === "error", `the run settles with its error (stop reason ${stop})`);
     h.check(settled !== undefined, `the stream reports the settle (${JSON.stringify(settled)})`);
     const ended = await h.until(() => h.events().some((e) => e.type === "end"), END_WITHIN_MS + 2_000);
     const endSeenAt = Date.now();
