@@ -41,7 +41,13 @@ export type Logged = {
   extra: Record<string, unknown>;
 };
 
-export type Fake = { port: number; requests(): Logged[]; close(): Promise<void> };
+export type Fake = {
+  port: number;
+  /** ms since the first request (-1 before it): the cases' clock. */
+  elapsed(): number;
+  requests(): Logged[];
+  close(): Promise<void>;
+};
 
 type Block = { type?: string; text?: string; content?: unknown };
 type Message = { role?: string; content?: string | Block[] };
@@ -129,7 +135,11 @@ export function serve(script: Script, logFile: string): Promise<Fake> {
       resolve({
         port,
         requests: () => [...log],
-        close: () => new Promise((r) => server.close(() => r())),
+        elapsed: () => (start === undefined ? -1 : Date.now() - start),
+        close: () => new Promise((r) => {
+          server.closeAllConnections();
+          server.close(() => r());
+        }),
       });
     });
   });
@@ -151,3 +161,11 @@ export const LIMITED_5H: Record<string, string> = {
   "anthropic-ratelimit-unified-overage-status": "rejected",
   "anthropic-ratelimit-unified-overage-reset": "$LATER",
 };
+
+/** The used-up five-hour window's 429 until `untilMs`, with `message` as its error text (by default one pi retries). */
+export const limited = (untilMs: number, message = "This request would exceed your account's rate limit. Please try again later."): Rule => ({
+  untilMs,
+  status: 429,
+  headers: LIMITED_5H,
+  error: { type: "rate_limit_error", message },
+});

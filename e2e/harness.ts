@@ -45,6 +45,8 @@ const readLines = <T>(file: string): T[] =>
 /** pi in RPC mode: JSON commands in, JSON lines out. */
 export class Rpc {
   readonly lines: Record<string, unknown>[] = [];
+  /** When each line arrived (Date.now()). */
+  readonly arrived: number[] = [];
   stderr = "";
   readonly exited: Promise<Ran>;
   private stdout = "";
@@ -65,6 +67,7 @@ export class Rpc {
         } catch {
           this.lines.push({ type: "unparsed", line });
         }
+        this.arrived.push(Date.now());
       }
     });
     child.stderr.on("data", (d: string) => void (this.stderr += d));
@@ -75,6 +78,14 @@ export class Rpc {
   }
   has(pred: (l: Record<string, unknown>) => boolean): boolean {
     return this.lines.some(pred);
+  }
+  /** stdin closed (pi shuts down in order), killed after `timeoutMs`. */
+  async quit(timeoutMs = 15_000): Promise<Ran> {
+    this.child.stdin.end();
+    const timer = setTimeout(() => this.child.kill("SIGKILL"), timeoutMs);
+    const r = await this.exited;
+    clearTimeout(timer);
+    return r;
   }
 }
 

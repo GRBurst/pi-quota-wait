@@ -1,7 +1,7 @@
 // The continuation path: a 429 whose text pi takes for a non-retryable quota
 // error, so pi gives the turn up; held until the reset, quota-wait drops the
 // failed turn and goes on once.
-import { LIMITED_5H } from "../fake-anthropic.ts";
+import { limited } from "../fake-anthropic.ts";
 import { resumedOnce, type Case } from "../harness.ts";
 
 const RESET_MS = 20_000;
@@ -10,7 +10,7 @@ const c: Case = {
   script: {
     resetMs: RESET_MS,
     rules: [
-      { untilMs: RESET_MS, status: 429, headers: LIMITED_5H, error: { type: "rate_limit_error", message: "quota exceeded" } },
+      limited(RESET_MS, "quota exceeded"),
       { status: 200, text: "ok" },
     ],
   },

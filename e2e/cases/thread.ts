@@ -1,7 +1,7 @@
 // Message threads (offline, by the model's compat flag): the resend after a
 // hold is the failed request again, the same messages and the same thread
 // field, and the run completes.
-import { LIMITED_5H } from "../fake-anthropic.ts";
+import { limited } from "../fake-anthropic.ts";
 import { MODEL, resumedOnce, type Case } from "../harness.ts";
 
 const RESET_MS = 20_000;
@@ -10,7 +10,7 @@ const c: Case = {
   script: {
     resetMs: RESET_MS,
     rules: [
-      { untilMs: RESET_MS, status: 429, headers: LIMITED_5H, error: { type: "rate_limit_error", message: "This request would exceed your account's rate limit. Please try again later." } },
+      limited(RESET_MS),
       { status: 200, text: "ok" },
     ],
   },
