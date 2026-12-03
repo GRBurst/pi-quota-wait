@@ -1,0 +1,215 @@
+// What a case gets: a fresh agent dir with quota-wait's settings, the fake
+// server, pi to run (print or RPC mode), and readers for what came out (the
+// events, the requests, the session file). A case states its expectations with
+// `check`; the run passes iff every one holds.
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Fake, Logged, Script } from "./fake-anthropic.ts";
+
+/** A built-in Anthropic model of the pinned pi. */
+export const MODEL = "claude-haiku-4-5";
+
+const EXTENSION = fileURLToPath(new URL("../extensions/quota-wait/index.ts", import.meta.url));
+const PROBE = fileURLToPath(new URL("./probe-ext.ts", import.meta.url));
+
+export type Case = {
+  script: Script;
+  /** quota-wait's settings beyond enabled, marginMs 0 and jitterMs [0, 200]. */
+  settings?: Record<string, unknown>;
+  /** pi's settings.json in the agent dir. */
+  piSettings?: Record<string, unknown>;
+  /** models.json fields of the anthropic provider beyond its baseUrl. */
+  provider?: Record<string, unknown>;
+  run(h: Harness): Promise<void>;
+};
+
+/** A quota-wait event as the probe wrote it. */
+export type Event = { type: string; [k: string]: unknown };
+/** A session file entry. */
+export type Entry = { type: string; customType?: string; data?: { op?: string; waitId?: string }; message?: { role?: string; stopReason?: string; content?: unknown } };
+
+export type Ran = { code: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string };
+
+export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+const readLines = <T>(file: string): T[] =>
+  existsSync(file)
+    ? readFileSync(file, "utf8")
+        .split("\n")
+        .filter((l) => l.trim() !== "")
+        .map((l) => JSON.parse(l) as T)
+    : [];
+
+/** pi in RPC mode: JSON commands in, JSON lines out. */
+export class Rpc {
+  readonly lines: Record<string, unknown>[] = [];
+  stderr = "";
+  readonly exited: Promise<Ran>;
+  private stdout = "";
+  readonly child: ChildProcessWithoutNullStreams;
+  constructor(child: ChildProcessWithoutNullStreams) {
+    this.child = child;
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => {
+      this.stdout += d;
+      let i: number;
+      while ((i = this.stdout.indexOf("\n")) >= 0) {
+        const line = this.stdout.slice(0, i).trim();
+        this.stdout = this.stdout.slice(i + 1);
+        if (line === "") continue;
+        try {
+          this.lines.push(JSON.parse(line) as Record<string, unknown>);
+        } catch {
+          this.lines.push({ type: "unparsed", line });
+        }
+      }
+    });
+    child.stderr.on("data", (d: string) => void (this.stderr += d));
+    this.exited = new Promise((resolve) => child.on("close", (code, signal) => resolve({ code, signal, stdout: "", stderr: this.stderr })));
+  }
+  send(command: Record<string, unknown>): void {
+    this.child.stdin.write(`${JSON.stringify(command)}\n`);
+  }
+  has(pred: (l: Record<string, unknown>) => boolean): boolean {
+    return this.lines.some(pred);
+  }
+}
+
+export class Harness {
+  readonly agentDir: string;
+  readonly sessions: string;
+  readonly work: string;
+  readonly eventsFile: string;
+  readonly requestsFile: string;
+  readonly failures: string[] = [];
+  readonly notes: string[] = [];
+  readonly dir: string;
+  readonly fake: Fake;
+  readonly pi: string;
+  private readonly children: ChildProcessWithoutNullStreams[] = [];
+
+  constructor(dir: string, fake: Fake, pi: string) {
+    this.dir = dir;
+    this.fake = fake;
+    this.pi = pi;
+    this.agentDir = join(dir, "agent");
+    this.sessions = join(dir, "sessions");
+    this.work = join(dir, "work");
+    this.eventsFile = join(dir, "events.jsonl");
+    this.requestsFile = join(dir, "requests.jsonl");
+  }
+
+  /** The agent dir: OAuth credentials, the fake server, pi's and quota-wait's settings. */
+  setup(c: Case, enabled: boolean): void {
+    for (const d of [this.agentDir, this.sessions, this.work, join(this.dir, "home"), join(this.agentDir, "quota-wait")]) mkdirSync(d, { recursive: true });
+    const json = (file: string, v: unknown): void => writeFileSync(join(this.agentDir, file), `${JSON.stringify(v, null, 2)}\n`);
+    json("auth.json", { anthropic: { type: "oauth", access: "sk-ant-oat01-e2e", refresh: "r", expires: 4102444800000 } });
+    json("models.json", { providers: { anthropic: { baseUrl: `http://localhost:${this.fake.port}`, ...c.provider } } });
+    json("quota-wait/settings.json", { enabled, marginMs: 0, jitterMs: [0, 200], ...c.settings });
+    if (c.piSettings !== undefined) json("settings.json", c.piSettings);
+  }
+
+  private env(): NodeJS.ProcessEnv {
+    return {
+      PATH: process.env.PATH,
+      HOME: join(this.dir, "home"),
+      TMPDIR: this.dir,
+      PI_CODING_AGENT_DIR: this.agentDir,
+      PI_OFFLINE: "1",
+      QW_EVENTS: this.eventsFile,
+    };
+  }
+
+  /** pi's arguments with quota-wait and the probe, nothing else discovered. */
+  args(rest: readonly string[], extensions: readonly string[] = []): string[] {
+    const ext = [EXTENSION, PROBE, ...extensions].flatMap((e) => ["-e", e]);
+    const quiet = ["--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-themes", "--no-mcp"];
+    return ["--model", `anthropic/${MODEL}`, ...quiet, ...ext, "--session-dir", this.sessions, ...rest];
+  }
+
+  private spawn(args: readonly string[]): ChildProcessWithoutNullStreams {
+    const child = spawn(this.pi, args, { cwd: this.work, env: this.env(), stdio: ["pipe", "pipe", "pipe"] });
+    this.children.push(child);
+    return child;
+  }
+
+  /** pi -p: runs the prompt to the end (killed after `timeoutMs`). */
+  print(prompt: string, timeoutMs = 120_000): Promise<Ran> {
+    const child = this.spawn(this.args(["-p", prompt]));
+    child.stdin.end();
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (d: string) => void (stdout += d));
+    child.stderr.setEncoding("utf8").on("data", (d: string) => void (stderr += d));
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    return new Promise((resolve) =>
+      child.on("close", (code, signal) => {
+        clearTimeout(timer);
+        resolve({ code, signal, stdout, stderr });
+      }),
+    );
+  }
+
+  /** pi --mode rpc, with more arguments (e.g. --session <file>). */
+  rpc(rest: readonly string[] = [], extensions: readonly string[] = []): Rpc {
+    return new Rpc(this.spawn(this.args(["--mode", "rpc", ...rest], extensions)));
+  }
+
+  events(): Event[] {
+    return readLines<Event>(this.eventsFile);
+  }
+
+  requests(): Logged[] {
+    return this.fake.requests();
+  }
+
+  /** The session files of the session dir, oldest first. */
+  sessionFiles(): string[] {
+    const found: string[] = [];
+    const walk = (d: string): void => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const p = join(d, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (e.name.endsWith(".jsonl")) found.push(p);
+      }
+    };
+    walk(this.sessions);
+    return found.sort();
+  }
+
+  /** The entries of the one top-level session file. */
+  entries(file = this.sessionFiles()[0]): Entry[] {
+    return file === undefined ? [] : readLines<Entry>(file);
+  }
+
+  check(ok: boolean, what: string): boolean {
+    (ok ? this.notes : this.failures).push(what);
+    return ok;
+  }
+
+  /** Polls `pred` until it holds or `timeoutMs` passed; false on the timeout. */
+  async until(pred: () => boolean, timeoutMs: number): Promise<boolean> {
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+      if (pred()) return true;
+      await sleep(100);
+    }
+    return pred();
+  }
+
+  /** Every pi this harness started, killed. */
+  stop(): void {
+    for (const c of this.children) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
+  }
+}
+
+/** The record entries quota-wait left in a session, with their positions. */
+export const records = (entries: readonly Entry[]): { i: number; op: string | undefined }[] =>
+  entries.flatMap((e, i) => (e.type === "custom" && e.customType === "quota-wait-record" ? [{ i, op: e.data?.op }] : []));
+
+/** The positions of the failed assistant turns of a session. */
+export const failedTurns = (entries: readonly Entry[]): number[] =>
+  entries.flatMap((e, i) => (e.type === "message" && e.message?.role === "assistant" && e.message.stopReason === "error" ? [i] : []));

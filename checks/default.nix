@@ -15,12 +15,14 @@
     inherit lib pkgs;
     inherit (npm) nodeModules;
   };
-  # What tsc sees: the extension, its tests, and package.json ("type": "module").
+  # What tsc sees: the extension, its tests, the e2e harness, and package.json
+  # ("type": "module").
   typed = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [../package.json ../extensions ../test];
+    fileset = lib.fileset.unions [../package.json ../extensions ../test ../e2e];
   };
   piVersion = import ./pi-version.nix {inherit pkgs lib pi;};
+  e2e = import ./e2e.nix {inherit pkgs lib pi piVersion;};
 in {
   # The unit tests run when the package builds (package.nix).
   unit = self.packages.${system}.quota-wait;
@@ -34,6 +36,8 @@ in {
   leak-selftest = leakLib.selftest;
   # The end-to-end pi: at least the minimum, the type check's version.
   pi-version = piVersion;
+  # The real pi against a fake Anthropic server (e2e/, checks/e2e.nix).
+  e2e-retry = e2e "retry";
   # The citations test over every tracked file (the unit build sees only the
   # package's sources): the flake's own source is the git-tracked tree.
   citations = pkgs.runCommand "citations" {nativeBuildInputs = [pkgs.nodejs];} ''

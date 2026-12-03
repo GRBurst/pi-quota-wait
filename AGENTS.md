@@ -70,12 +70,13 @@ Commits are unsigned: `git -c commit.gpgsign=false commit`.
 | Check | What it holds |
 |---|---|
 | `unit` | `node --test` over `test/*.test.ts`, run while the package builds (`package.nix`) |
-| `typecheck` | `tsc --strict` over `extensions/` and `test/` (`test/*.types.ts` are compiled, never run) |
+| `typecheck` | `tsc --strict` over `extensions/`, `test/` and `e2e/` (`test/*.types.ts` are compiled, never run) |
 | `typecheck-harness` | the type check's runner accepts a clean tree and rejects an implicit any, a wrong use of pi's declarations and an empty tree |
 | `npm-deps` | the toolchain installed from `checks/npm/package-lock.json` is what `package.json` there declares |
 | `leak`, `leak-selftest` | the leak scan below, and its own self-test |
 | `citations` | `test/citations.test.ts` over every tracked file (the flake's source): no citation of documents kept outside the repository |
 | `pi-version` | the end-to-end pi (`pi --version`) is at least the minimum quota-wait supports (1.7.0) and equals the type check's npm package |
+| `e2e-<case>` | the real pi against the fake server, one per `e2e/cases/<case>.ts`: `retry` (pi's retry held until the reset; the session's record opens and closes) |
 
 pi's types for the type check come from the npm package
 `@earendil-works/pi-coding-agent`, pinned in `checks/npm` to the minimum pi
@@ -91,6 +92,23 @@ Updating pi: bump the tag of the input and the npm package together
 of a pi release fetches its npm dependencies and builds it from source; about
 3 min with a warm binary cache, far longer without), then run every `e2e-*`
 check. Later builds hit the store.
+
+## End-to-end cases
+
+`e2e/run.ts <case> [--disabled]` runs `e2e/cases/<case>.ts` against the real
+pi (`$QW_PI`) and `e2e/fake-anthropic.ts`, a fake Messages API on localhost
+answering by the case's rules (times from the server's start; `$RESET` in a
+header is the case's reset in Unix seconds) and logging every request. The
+harness (`e2e/harness.ts`) gives pi a fresh agent dir (OAuth credentials,
+`models.json` pointing at the fake, quota-wait's settings enabled with
+`marginMs` 0 and `jitterMs` [0, 200]), loads quota-wait and `e2e/probe-ext.ts`
+(it appends every `quota-wait:v1` event to `$QW_EVENTS`) with `-e` and
+nothing discovered, and exits 0 iff every `check` of the case held.
+`checks/e2e.nix` runs each case as written (it must pass) and with
+`--disabled` (quota-wait off: it must fail). Locally, with `TMPDIR` set to a
+writable directory:
+
+    QW_PI=<pi's out>/bin/pi node --experimental-strip-types e2e/run.ts retry
 
 Change `checks/npm/package.json`, then `npm install --package-lock-only
 --ignore-scripts` there, then set `npmDepsHash` in `checks/npm/default.nix` to
