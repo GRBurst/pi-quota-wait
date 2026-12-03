@@ -39,6 +39,7 @@ in {
   # The real pi against a fake Anthropic server (e2e/, checks/e2e.nix).
   e2e-retry = e2e "retry";
   e2e-continue = e2e "continue";
+  e2e-noretry = e2e "noretry";
   # The citations test over every tracked file (the unit build sees only the
   # package's sources): the flake's own source is the git-tracked tree.
   citations = pkgs.runCommand "citations" {nativeBuildInputs = [pkgs.nodejs];} ''
