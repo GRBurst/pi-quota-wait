@@ -1,13 +1,14 @@
 // A fake Anthropic Messages API on localhost for the end-to-end cases. Every
 // POST to /v1/messages gets the answer of the script's first matching rule and
-// leaves one line in the request log. Times are relative to the server's start;
+// leaves one line in the request log. Times are relative to the first request
+// (pi's start-up time varies, a case's timeline does not);
 // "$RESET" in a header value stands for the script's reset in Unix seconds,
-// "$LATER" for four days after the start.
+// "$LATER" for four days after the first request.
 import { appendFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 
 export type Rule = {
-  /** The rule applies from this many ms after the start (default 0) … */
+  /** The rule applies from this many ms after the first request (default 0) … */
   fromMs?: number;
   /** … until this many ms after it (default: forever). */
   untilMs?: number;
@@ -22,14 +23,14 @@ export type Rule = {
 );
 
 export type Script = {
-  /** The window's reset, in ms after the start (rounded up to the second). */
+  /** The window's reset, in ms after the first request (rounded up to the second). */
   resetMs: number;
   rules: readonly Rule[];
 };
 
 /** One request, as the cases read it. */
 export type Logged = {
-  /** ms after the start */
+  /** ms after the first request */
   at: number;
   n: number;
   messages: number;
@@ -40,7 +41,7 @@ export type Logged = {
   extra: Record<string, unknown>;
 };
 
-export type Fake = { port: number; start: number; resetS: number; requests(): Logged[]; close(): Promise<void> };
+export type Fake = { port: number; requests(): Logged[]; close(): Promise<void> };
 
 type Block = { type?: string; text?: string; content?: unknown };
 type Message = { role?: string; content?: string | Block[] };
@@ -88,10 +89,9 @@ function stream(rule: Extract<Rule, { text: string } | { tool: unknown }>, model
 }
 
 export function serve(script: Script, logFile: string): Promise<Fake> {
-  const start = Date.now();
-  const resetS = Math.ceil((start + script.resetMs) / 1000);
-  const laterS = Math.ceil(start / 1000) + 4 * 24 * 3600;
-  const fill = (v: string): string => v.replaceAll("$RESET", String(resetS)).replaceAll("$LATER", String(laterS));
+  let start: number | undefined;
+  const fill = (v: string, origin: number): string =>
+    v.replaceAll("$RESET", String(Math.ceil((origin + script.resetMs) / 1000))).replaceAll("$LATER", String(Math.ceil(origin / 1000) + 4 * 24 * 3600));
   const log: Logged[] = [];
   const server: Server = createServer(async (req, res) => {
     const body = await read(req);
@@ -99,7 +99,8 @@ export function serve(script: Script, logFile: string): Promise<Fake> {
       res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type: "not_found_error", message: "e2e: not served" } }));
       return;
     }
-    const at = Date.now() - start;
+    const origin = (start ??= Date.now());
+    const at = Date.now() - origin;
     const parsed = JSON.parse(body) as { messages?: Message[]; model?: string } & Record<string, unknown>;
     const messages = parsed.messages ?? [];
     const users = messages.filter((m) => m.role === "user").map((m) => textOf(m.content));
@@ -114,7 +115,7 @@ export function serve(script: Script, logFile: string): Promise<Fake> {
       res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type: "api_error", message: "e2e: no rule matches" } }));
       return;
     }
-    const headers = Object.fromEntries(Object.entries(rule.headers ?? {}).map(([k, v]) => [k, fill(v)]));
+    const headers = Object.fromEntries(Object.entries(rule.headers ?? {}).map(([k, v]) => [k, fill(v, origin)]));
     if ("error" in rule) {
       res.writeHead(rule.status, { "content-type": "application/json", ...headers }).end(JSON.stringify({ type: "error", error: rule.error }));
       return;
@@ -127,8 +128,6 @@ export function serve(script: Script, logFile: string): Promise<Fake> {
       const port = typeof address === "object" && address !== null ? address.port : 0;
       resolve({
         port,
-        start,
-        resetS,
         requests: () => [...log],
         close: () => new Promise((r) => server.close(() => r())),
       });

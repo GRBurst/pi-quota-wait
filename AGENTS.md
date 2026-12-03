@@ -76,7 +76,7 @@ Commits are unsigned: `git -c commit.gpgsign=false commit`.
 | `leak`, `leak-selftest` | the leak scan below, and its own self-test |
 | `citations` | `test/citations.test.ts` over every tracked file (the flake's source): no citation of documents kept outside the repository |
 | `pi-version` | the end-to-end pi (`pi --version`) is at least the minimum quota-wait supports (1.7.0) and equals the type check's npm package |
-| `e2e-<case>` | the real pi against the fake server, one per `e2e/cases/<case>.ts`: `retry` (pi's retry held until the reset; the session's record opens and closes), `continue` (a text pi does not retry: the continuation resends the turn), `noretry` (pi's retry off: the continuation again) |
+| `e2e-<case>` | the real pi against the fake server, one per `e2e/cases/<case>.ts`: `retry` (pi's retry held until the reset; the session's record opens and closes), `continue` (a text pi does not retry: the continuation resends the turn), `noretry` (pi's retry off: the continuation again), `thread` (message threads: the resend is the failed request again) |
 
 pi's types for the type check come from the npm package
 `@earendil-works/pi-coding-agent`, pinned in `checks/npm` to the minimum pi
@@ -97,7 +97,7 @@ check. Later builds hit the store.
 
 `e2e/run.ts <case> [--disabled]` runs `e2e/cases/<case>.ts` against the real
 pi (`$QW_PI`) and `e2e/fake-anthropic.ts`, a fake Messages API on localhost
-answering by the case's rules (times from the server's start; `$RESET` in a
+answering by the case's rules (times from the first request; `$RESET` in a
 header is the case's reset in Unix seconds) and logging every request. The
 harness (`e2e/harness.ts`) gives pi a fresh agent dir (OAuth credentials,
 `models.json` pointing at the fake, quota-wait's settings enabled with
