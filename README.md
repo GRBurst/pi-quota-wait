@@ -39,12 +39,20 @@ Without Nix:
 
 ```sh
 pi install git:github.com/GRBurst/pi-quota-wait@v0.1.0
+mkdir -p ~/.pi/agent/quota-wait
 echo '{ "enabled": true }' > ~/.pi/agent/quota-wait/settings.json
 ```
 
-(`mkdir -p ~/.pi/agent/quota-wait` first; another agent dir if
-`PI_CODING_AGENT_DIR` moves it.) Every key, its default and its range:
-[docs/settings.md](docs/settings.md).
+(Another agent dir if `PI_CODING_AGENT_DIR` moves it.) Every key, its
+default and its range: [docs/settings.md](docs/settings.md).
+
+Subagent children of pi-actor-subagents load quota-wait only if
+`<agentDir>/actor-subagents/settings.json` lists it in `childExtensions`
+(pi-setup does that for you):
+
+```json
+{"childExtensions": ["~/.pi/agent/git/github.com/GRBurst/pi-quota-wait/extensions/quota-wait/index.ts"]}
+```
 
 Load quota-wait last where the host allows it: a waiting turn also delays
 the `turn_end` handlers of the extensions loaded after it. pi loads packages

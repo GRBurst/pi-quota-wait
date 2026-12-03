@@ -87,7 +87,8 @@ end-to-end checks; it serves them only, and `pi-version` requires its
 version to equal the npm package's, so there is one version of pi in use.
 The flake input `pi-setup` is check-only too: its package `actor-subagents`
 (the patched actor) is the actor of `e2e-child`; its own pi input follows
-`pi`.
+`pi`. It follows pi-setup's default branch: update it on purpose
+(`nix flake update pi-setup`), never in a bulk update.
 
 Updating pi: bump the tag of the input and the npm package together
 (`nix flake lock --update-input pi`, then `checks/npm` as below), build
@@ -113,6 +114,10 @@ nothing discovered, and exits 0 iff every `check` of the case held.
 writable directory (`child` also needs `QW_ACTOR`, the actor package's out):
 
     QW_PI=<pi's out>/bin/pi node --experimental-strip-types e2e/run.ts retry
+
+Run it without `ulimit -v`: pi's WebAssembly reserves more address space
+than the cap allows (`Cannot allocate Wasm memory`). With a nix daemon the capped `nix build`
+is unaffected: the cap applies to the nix client, not to the daemon's build.
 
 Change `checks/npm/package.json`, then `npm install --package-lock-only
 --ignore-scripts` there, then set `npmDepsHash` in `checks/npm/default.nix` to

@@ -17,7 +17,7 @@ pkgs.runCommand "pi-version" {} ''
   v=$(${pi}/bin/pi --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
   min=${lib.escapeShellArg min}
   if [ -z "$v" ] || [ "$(printf '%s\n' "$min" "$v" | sort -V | head -n 1)" != "$min" ]; then
-    echo "e2e: pi >= $min required (the minimum quota-wait supports), found $v" >&2
+    echo "e2e: pi >= $min required (after_provider_response on HTTP errors), found $v" >&2
     exit 1
   fi
   npm=${lib.escapeShellArg npmVersion}

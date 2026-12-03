@@ -117,7 +117,9 @@ switch the model.
 - At most one `skip` per run and reason.
 - An aborted hold's `end` is deferred until the abort is told from a quit (an
   Esc settles the run, a quit tears the session down): it carries the abort's
-  `ts` and `waitedMs`, so it may be emitted up to 2 s after its `ts`.
+  `ts` and `waitedMs`, and is emitted up to 2 s after the aborted run
+  settles, or earlier at the next input or shutdown; the abort's `ts`
+  precedes the settle.
 - A process killed outright (SIGKILL, a crash) emits no `end`; its open
   `start` stays open in a log.
 
