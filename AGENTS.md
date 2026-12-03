@@ -76,7 +76,7 @@ Commits are unsigned: `git -c commit.gpgsign=false commit`.
 | `leak`, `leak-selftest` | the leak scan below, and its own self-test |
 | `citations` | `test/citations.test.ts` over every tracked file (the flake's source): no citation of documents kept outside the repository |
 | `pi-version` | the end-to-end pi (`pi --version`) is at least the minimum quota-wait supports (1.7.0) and equals the type check's npm package |
-| `e2e-<case>` | the real pi against the fake server, one per `e2e/cases/<case>.ts`: `retry` (pi's retry held until the reset; the session's record opens and closes), `continue` (a text pi does not retry: the continuation resends the turn), `noretry` (pi's retry off: the continuation again), `thread` (message threads: the resend is the failed request again), `abort` (an RPC abort during a hold: cancelled for "abort", nothing sent after it), `steer` (an RPC steer during a hold goes out once, after the reset) |
+| `e2e-<case>` | the real pi against the fake server, one per `e2e/cases/<case>.ts`: `retry` (pi's retry held until the reset; the session's record opens and closes), `continue` (a text pi does not retry: the continuation resends the turn), `noretry` (pi's retry off: the continuation again), `thread` (message threads: the resend is the failed request again), `abort` (an RPC abort during a hold: cancelled for "abort", nothing sent after it), `steer` (an RPC steer during a hold goes out once, after the reset), `child` (a child of pi-setup's actor and its parent wait for one reset: one lead, the roster shows `⏳`, no error notice) |
 
 pi's types for the type check come from the npm package
 `@earendil-works/pi-coding-agent`, pinned in `checks/npm` to the minimum pi
@@ -85,6 +85,9 @@ the types. The flake input `pi` (`github:earendil-works/pi/v1.7.0`, not
 followed: upstream's own build with its own nixpkgs) is the real pi of the
 end-to-end checks; it serves them only, and `pi-version` requires its
 version to equal the npm package's, so there is one version of pi in use.
+The flake input `pi-setup` is check-only too: its package `actor-subagents`
+(the patched actor) is the actor of `e2e-child`; its own pi input follows
+`pi`.
 
 Updating pi: bump the tag of the input and the npm package together
 (`nix flake lock --update-input pi`, then `checks/npm` as below), build
@@ -106,7 +109,7 @@ harness (`e2e/harness.ts`) gives pi a fresh agent dir (OAuth credentials,
 nothing discovered, and exits 0 iff every `check` of the case held.
 `checks/e2e.nix` runs each case as written (it must pass) and with
 `--disabled` (quota-wait off: it must fail). Locally, with `TMPDIR` set to a
-writable directory:
+writable directory (`child` also needs `QW_ACTOR`, the actor package's out):
 
     QW_PI=<pi's out>/bin/pi node --experimental-strip-types e2e/run.ts retry
 

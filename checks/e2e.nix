@@ -7,6 +7,7 @@
   pkgs,
   lib,
   pi,
+  actor,
   piVersion,
 }: let
   # What the cases read: the harness, the extension, package.json ("type": "module").
@@ -18,7 +19,7 @@ in
   name:
     pkgs.runCommand "e2e-${name}" {nativeBuildInputs = [pkgs.nodejs];} ''
       : ${piVersion}
-      export HOME=$TMPDIR/home QW_PI=${pi}/bin/pi
+      export HOME=$TMPDIR/home QW_PI=${pi}/bin/pi QW_ACTOR=${actor}
       mkdir -p "$HOME"
       run() { node --experimental-strip-types --no-warnings ${src}/e2e/run.ts ${name} "$@"; }
       run

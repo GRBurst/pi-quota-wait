@@ -4,15 +4,15 @@
 // `check`; the run passes iff every one holds.
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Fake, Logged, Script } from "./fake-anthropic.ts";
 
 /** A built-in Anthropic model of the pinned pi. */
 export const MODEL = "claude-haiku-4-5";
 
-const EXTENSION = fileURLToPath(new URL("../extensions/quota-wait/index.ts", import.meta.url));
-const PROBE = fileURLToPath(new URL("./probe-ext.ts", import.meta.url));
+export const EXTENSION = fileURLToPath(new URL("../extensions/quota-wait/index.ts", import.meta.url));
+export const PROBE = fileURLToPath(new URL("./probe-ext.ts", import.meta.url));
 
 export type Case = {
   script: Script;
@@ -22,11 +22,15 @@ export type Case = {
   piSettings?: Record<string, unknown>;
   /** models.json fields of the anthropic provider beyond its baseUrl. */
   provider?: Record<string, unknown>;
+  /** More JSON files of the agent dir, by path. */
+  files?: Record<string, unknown>;
   run(h: Harness): Promise<void>;
 };
 
 /** A quota-wait event as the probe wrote it. */
 export type Event = { type: string; [k: string]: unknown };
+/** A footer status a session set (`text` undefined: cleared). */
+export type Status = { session: string; key: string; text?: string };
 /** A session file entry. */
 export type Entry = { type: string; customType?: string; data?: { op?: string; waitId?: string }; message?: { role?: string; stopReason?: string; content?: unknown } };
 
@@ -95,6 +99,7 @@ export class Harness {
   readonly work: string;
   readonly eventsFile: string;
   readonly requestsFile: string;
+  readonly statusFile: string;
   readonly failures: string[] = [];
   readonly notes: string[] = [];
   readonly dir: string;
@@ -111,6 +116,7 @@ export class Harness {
     this.work = join(dir, "work");
     this.eventsFile = join(dir, "events.jsonl");
     this.requestsFile = join(dir, "requests.jsonl");
+    this.statusFile = join(dir, "status.jsonl");
   }
 
   /** The agent dir: OAuth credentials, the fake server, pi's and quota-wait's settings. */
@@ -121,6 +127,10 @@ export class Harness {
     json("models.json", { providers: { anthropic: { baseUrl: `http://localhost:${this.fake.port}`, ...c.provider } } });
     json("quota-wait/settings.json", { enabled, marginMs: 0, jitterMs: [0, 200], ...c.settings });
     if (c.piSettings !== undefined) json("settings.json", c.piSettings);
+    for (const [file, v] of Object.entries(c.files ?? {})) {
+      mkdirSync(dirname(join(this.agentDir, file)), { recursive: true });
+      json(file, v);
+    }
   }
 
   private env(): NodeJS.ProcessEnv {
@@ -131,12 +141,13 @@ export class Harness {
       PI_CODING_AGENT_DIR: this.agentDir,
       PI_OFFLINE: "1",
       QW_EVENTS: this.eventsFile,
+      QW_STATUS: this.statusFile,
     };
   }
 
-  /** pi's arguments with quota-wait and the probe, nothing else discovered. */
-  args(rest: readonly string[], extensions: readonly string[] = []): string[] {
-    const ext = [EXTENSION, PROBE, ...extensions].flatMap((e) => ["-e", e]);
+  /** pi's arguments with quota-wait and the probe (after `before`), nothing else discovered. */
+  args(rest: readonly string[], before: readonly string[] = []): string[] {
+    const ext = [...before, EXTENSION, PROBE].flatMap((e) => ["-e", e]);
     const quiet = ["--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-themes", "--no-mcp"];
     return ["--model", `anthropic/${MODEL}`, ...quiet, ...ext, "--session-dir", this.sessions, ...rest];
   }
@@ -165,12 +176,17 @@ export class Harness {
   }
 
   /** pi --mode rpc, with more arguments (e.g. --session <file>). */
-  rpc(rest: readonly string[] = [], extensions: readonly string[] = []): Rpc {
-    return new Rpc(this.spawn(this.args(["--mode", "rpc", ...rest], extensions)));
+  rpc(rest: readonly string[] = [], before: readonly string[] = []): Rpc {
+    return new Rpc(this.spawn(this.args(["--mode", "rpc", ...rest], before)));
   }
 
   events(): Event[] {
     return readLines<Event>(this.eventsFile);
+  }
+
+  /** The footer statuses every session set, as the probe saw them. */
+  statuses(): Status[] {
+    return readLines<Status>(this.statusFile);
   }
 
   requests(): Logged[] {

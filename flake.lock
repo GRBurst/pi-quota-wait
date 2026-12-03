@@ -1,5 +1,52 @@
 {
   "nodes": {
+    "ai-sandbox": {
+      "inputs": {
+        "home-manager": [
+          "pi-setup",
+          "home-manager"
+        ],
+        "nixpkgs": [
+          "pi-setup",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1794230593,
+        "narHash": "sha256-0N5ZVLNKT4+5D1O41rEb2zEy6OvaYr6jYcfMsdBi+aM=",
+        "owner": "GRBurst",
+        "repo": "ai-sandbox",
+        "rev": "5d017f566ae3c9906cda4a6bd6d32dc994e803b6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "GRBurst",
+        "repo": "ai-sandbox",
+        "type": "github"
+      }
+    },
+    "home-manager": {
+      "inputs": {
+        "nixpkgs": [
+          "pi-setup",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1795827905,
+        "narHash": "sha256-Udjs2j0EkvK+qGXKHRIQwXWRgzNBIl4oXSUktuOzbmQ=",
+        "owner": "nix-community",
+        "repo": "home-manager",
+        "rev": "5f5abf5eb8de62d954232f3797b5bf4505656b91",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-community",
+        "repo": "home-manager",
+        "rev": "5f5abf5eb8de62d954232f3797b5bf4505656b91",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1795546490,
@@ -68,10 +115,108 @@
         "type": "github"
       }
     },
+    "pi-actor-subagents": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795787674,
+        "narHash": "sha256-P/pMz8WGiaOUP4MwzN6rF2YypiCnMlf4rdvlROq684E=",
+        "owner": "fdietze",
+        "repo": "pi-actor-subagents",
+        "rev": "6fa47dad8e66bca3e5cf0fcb94fde771e3536637",
+        "type": "github"
+      },
+      "original": {
+        "owner": "fdietze",
+        "repo": "pi-actor-subagents",
+        "rev": "6fa47dad8e66bca3e5cf0fcb94fde771e3536637",
+        "type": "github"
+      }
+    },
+    "pi-claude-auth": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794427042,
+        "narHash": "sha256-N1O+dTBsQNmL6x1ZNwguoXWyQX9G25LcyhGQ+pWXr4E=",
+        "owner": "fdietze",
+        "repo": "pi-claude-auth",
+        "rev": "941e6d54ab06fe204dd2a702e902965f9e649358",
+        "type": "github"
+      },
+      "original": {
+        "owner": "fdietze",
+        "repo": "pi-claude-auth",
+        "rev": "941e6d54ab06fe204dd2a702e902965f9e649358",
+        "type": "github"
+      }
+    },
+    "pi-question": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794680217,
+        "narHash": "sha256-7KWULCNQ3EkFJBHNdrc4zG/rEitkGJ2bHtY1LQiHqJU=",
+        "owner": "fdietze",
+        "repo": "pi-question",
+        "rev": "983cb2cd6566cf33a65b3d11f06529d886ae51e7",
+        "type": "github"
+      },
+      "original": {
+        "owner": "fdietze",
+        "repo": "pi-question",
+        "rev": "983cb2cd6566cf33a65b3d11f06529d886ae51e7",
+        "type": "github"
+      }
+    },
+    "pi-session-name": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1791898675,
+        "narHash": "sha256-P7QtA2l1dM77yxrBksO7G2CBe22O82UTTZLXhBVUKKc=",
+        "owner": "fdietze",
+        "repo": "pi-session-name",
+        "rev": "96078fde560d4edc146a7051e950466806e7101e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "fdietze",
+        "repo": "pi-session-name",
+        "rev": "96078fde560d4edc146a7051e950466806e7101e",
+        "type": "github"
+      }
+    },
+    "pi-setup": {
+      "inputs": {
+        "ai-sandbox": "ai-sandbox",
+        "home-manager": "home-manager",
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "pi-actor-subagents": "pi-actor-subagents",
+        "pi-claude-auth": "pi-claude-auth",
+        "pi-question": "pi-question",
+        "pi-session-name": "pi-session-name",
+        "pi-upstream": [
+          "pi"
+        ]
+      },
+      "locked": {
+        "lastModified": 1795872118,
+        "narHash": "sha256-REFavzhCkfwOpyWDO7jPGrdbtrits4ShSMBjllVhhKc=",
+        "owner": "GRBurst",
+        "repo": "pi-setup",
+        "rev": "a07371866700f8c34a9ddcc003979e33ca3f3a91",
+        "type": "github"
+      },
+      "original": {
+        "owner": "GRBurst",
+        "repo": "pi-setup",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "nixpkgs": "nixpkgs",
-        "pi": "pi"
+        "pi": "pi",
+        "pi-setup": "pi-setup"
       }
     }
   },

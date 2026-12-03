@@ -5,8 +5,10 @@
   self,
   pkgs,
   lib,
-  # The real pi of the end-to-end checks (the flake input `pi`).
+  # The real pi of the end-to-end checks (the flake input `pi`), and the
+  # actor of e2e-child (pi-setup's actor-subagents).
   pi,
+  actor,
 }: let
   system = pkgs.stdenv.hostPlatform.system;
   leakLib = import ./leak {inherit lib pkgs;};
@@ -22,7 +24,7 @@
     fileset = lib.fileset.unions [../package.json ../extensions ../test ../e2e];
   };
   piVersion = import ./pi-version.nix {inherit pkgs lib pi;};
-  e2e = import ./e2e.nix {inherit pkgs lib pi piVersion;};
+  e2e = import ./e2e.nix {inherit pkgs lib pi actor piVersion;};
 in {
   # The unit tests run when the package builds (package.nix).
   unit = self.packages.${system}.quota-wait;
@@ -43,6 +45,7 @@ in {
   e2e-thread = e2e "thread";
   e2e-abort = e2e "abort";
   e2e-steer = e2e "steer";
+  e2e-child = e2e "child";
   # The citations test over every tracked file (the unit build sees only the
   # package's sources): the flake's own source is the git-tracked tree.
   citations = pkgs.runCommand "citations" {nativeBuildInputs = [pkgs.nodejs];} ''

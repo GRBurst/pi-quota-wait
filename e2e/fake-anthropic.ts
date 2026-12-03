@@ -12,10 +12,14 @@ export type Rule = {
   fromMs?: number;
   /** … until this many ms after it (default: forever). */
   untilMs?: number;
-  /** … to a request whose user messages contain this text. */
+  /** … to a request whose user messages contain this text … */
   matchUser?: string;
+  /** … and whose last user message contains this one. */
+  matchLastUser?: string;
   status: number;
   headers?: Record<string, string>;
+  /** The answer waits this long. */
+  delayMs?: number;
 } & (
   | { error: { type: string; message: string } }
   | { text: string }
@@ -115,12 +119,14 @@ export function serve(script: Script, logFile: string): Promise<Fake> {
     log.push(entry);
     appendFileSync(logFile, `${JSON.stringify(entry)}\n`);
     const rule = script.rules.find(
-      (r) => at >= (r.fromMs ?? 0) && (r.untilMs === undefined || at < r.untilMs) && (r.matchUser === undefined || users.some((u) => u.includes(r.matchUser as string))),
+      (r) => at >= (r.fromMs ?? 0) && (r.untilMs === undefined || at < r.untilMs) && (r.matchUser === undefined || users.some((u) => u.includes(r.matchUser as string))) &&
+        (r.matchLastUser === undefined || entry.lastUser.includes(r.matchLastUser)),
     );
     if (rule === undefined) {
       res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type: "api_error", message: "e2e: no rule matches" } }));
       return;
     }
+    if (rule.delayMs !== undefined) await new Promise((r) => setTimeout(r, rule.delayMs));
     const headers = Object.fromEntries(Object.entries(rule.headers ?? {}).map(([k, v]) => [k, fill(v, origin)]));
     if ("error" in rule) {
       res.writeHead(rule.status, { "content-type": "application/json", ...headers }).end(JSON.stringify({ type: "error", error: rule.error }));
