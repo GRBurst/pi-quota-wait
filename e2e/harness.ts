@@ -213,3 +213,20 @@ export const records = (entries: readonly Entry[]): { i: number; op: string | un
 /** The positions of the failed assistant turns of a session. */
 export const failedTurns = (entries: readonly Entry[]): number[] =>
   entries.flatMap((e, i) => (e.type === "message" && e.message?.role === "assistant" && e.message.stopReason === "error" ? [i] : []));
+
+/**
+ * What every print-mode case that resumes holds: pi exits 0 with "ok", one
+ * wait (from the failure's headers) that resumed, a request after the reset,
+ * and the last request without the failed turn.
+ */
+export function resumedOnce(h: Harness, r: Ran, resetMs: number): void {
+  h.check(r.code === 0, `pi exits 0 (got ${r.code}${r.code === 0 ? "" : `: ${r.stderr.trim().split("\n").slice(-3).join(" | ")}`})`);
+  h.check(r.stdout.trim().endsWith("ok"), `the answer is "ok" (got ${JSON.stringify(r.stdout.trim().slice(-80))})`);
+  const ev = h.events();
+  h.check(ev.map((e) => e.type).join(",") === "start,end", `events start, end (got ${ev.map((e) => e.type).join(",") || "none"})`);
+  h.check(ev[0]?.source === "failure-headers", "the start's source is the failure's headers");
+  h.check(ev[1]?.outcome === "resumed", "the end resumed");
+  const reqs = h.requests();
+  h.check(reqs.some((q) => q.at >= resetMs), "a request after the reset");
+  h.check(reqs.at(-1)?.messages === 1, `the last request has one message, the failed turn dropped (got ${reqs.at(-1)?.messages})`);
+}
