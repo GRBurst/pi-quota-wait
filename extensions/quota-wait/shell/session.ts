@@ -14,7 +14,7 @@ import { CHANNEL, endEvent, skipEvent, startEvent, type CancelReason, type Mode,
 import { isChildSessionFile, openRecord, restartDecision, type BranchEntry, type RecordData } from "../core/restart.ts";
 import type { Parsed, ProviderId, Settings } from "../core/settings.ts";
 import { episodeKey, type Exhausted } from "../core/windows.ts";
-import { describe, processDeps, runtime, settingsOnce, type ProcessDeps, type Runtime } from "./process.ts";
+import { describe, processDeps, runtime, settingsOnce, type ProcessDeps, type Runtime, type Wake } from "./process.ts";
 import { appendClose, appendOpen } from "./record.ts";
 import { showWait, type Shown } from "./ui.ts";
 
@@ -225,8 +225,18 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
       a.rt.cancel(waitId, "abort");
     };
     signal?.addEventListener("abort", onAbort, { once: true });
+    // A failing display or record ends no wait. A top-level session says so
+    // its own way; a child says nothing (its stderr is the parent's terminal).
+    const report = (m: string): void => {
+      if (a.isChild) return;
+      try {
+        warnVia(ctx)(m);
+      } catch {
+        // The display is what failed: nothing is left to tell it through.
+      }
+    };
     st.current = { waitId, mode: w.mode };
-    const release = await a.rt.join({ ...who, waitId, mode: w.mode, exhausted, head }, (wake) => {
+    const onWake = (wake: Wake): void => {
       const view = { provider: who.provider, window, resetAt: wake.resetAt, wakeAt: wake.wakeAt, now: clock.now(), mode: w.mode };
       if (started) {
         if (record !== undefined) appendOpen(pi, (record = { ...record, resetAt: iso(wake.resetAt) }));
@@ -241,6 +251,13 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
         record = open; // only a record that was written is closed
       }
       shown = showWait(ctx, a.isChild, view, deps.stderr);
+    };
+    const release = await a.rt.join({ ...who, waitId, mode: w.mode, exhausted, head }, (wake) => {
+      try {
+        onWake(wake);
+      } catch (err) {
+        report(`quota-wait: a wait's display or record failed: ${describe(err)}`);
+      }
     });
     signal?.removeEventListener("abort", onAbort);
     st.current = undefined;
@@ -248,7 +265,7 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
       shown?.clear(release.outcome);
     } catch (err) {
       // A stale display ends no wait: the end and the resume still follow.
-      console.warn(`quota-wait: a wait's display failed: ${describe(err)}`);
+      report(`quota-wait: a wait's display failed: ${describe(err)}`);
     }
     const at = abortAt ?? clock.now();
     const { role, rearms, resetAt } = release;

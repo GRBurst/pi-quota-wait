@@ -100,7 +100,10 @@ function tell(w: Waiter, wake: Wake): void {
   try {
     w.onWake(wake);
   } catch (err) {
-    // The session's display or record failed; its wait goes on.
+    // A session reports its own display and record failures (session.ts), so
+    // only a fault of that report itself lands here. The runtime belongs to
+    // no session and has no UI to speak through: the console, as the
+    // single-copy guard does, though it may write over a TUI.
     console.warn(`quota-wait: a wait's display or record failed: ${describe(err)}`);
   }
 }

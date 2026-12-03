@@ -338,11 +338,48 @@ test("a display that fails to clear still ends the wait", async () => {
     const warming = await s.fire("cache_warming_decision", { warmCost: 1, missCost: 2, continuationProbability: 0.5, action: "warm" });
     assert.equal(warming[0], undefined, "warming goes on");
     assert.deepEqual(
-      warn.mock.calls.map((c) => c.arguments),
-      [["quota-wait: a wait's display failed: stale ctx"]],
+      s.ui.calls.filter(([m]) => m === "notify"),
+      [["notify", "quota-wait: a wait's display failed: stale ctx", "warning"]],
+      "told through the session's own warning",
     );
+    assert.equal(warn.mock.callCount(), 0, "never on the raw console (it would write over the TUI)");
     await s.dispose();
   } finally {
     warn.mock.restore();
   }
 });
+
+// A display that fails when the wait begins: the wait goes on and resumes. A
+// top-level session says so its own way; a child says nothing (its stderr is
+// the parent's terminal).
+for (const [name, o, told] of [
+  ["tui", { mode: "tui", hasUI: true }, "notify"],
+  ["print", { mode: "print", hasUI: false }, "stderr"],
+  ["child", { mode: "tui", hasUI: true, sessionFile: "/s/sessions/p/subagents/parent/child.jsonl" }, "nothing"],
+] as const) {
+  test(`a display that fails at the start: ${name} tells ${told}`, async () => {
+    const warn = mock.method(console, "warn", () => {});
+    try {
+      const k = kit();
+      const s = await open(k, o);
+      s.ctx.ui.setStatus = () => {
+        throw new Error("boom");
+      };
+      const { turn } = await failTurn(s);
+      await k.clock.advance(RESET - START);
+      assert.equal(await settled(turn), true);
+      assert.deepEqual(
+        events(s).map((e) => (e.type === "end" ? e.outcome : e.type)),
+        ["start", "resumed"],
+      );
+      const line = "quota-wait: a wait's display or record failed: boom";
+      const notified = s.ui.calls.filter(([m]) => m === "notify").map(([, text]) => text);
+      assert.deepEqual(notified, told === "notify" ? [line] : []);
+      assert.deepEqual(k.stderr, told === "stderr" ? [line] : []);
+      assert.equal(warn.mock.callCount(), 0);
+      await s.dispose();
+    } finally {
+      warn.mock.restore();
+    }
+  });
+}
