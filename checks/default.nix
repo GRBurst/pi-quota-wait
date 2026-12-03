@@ -5,6 +5,8 @@
   self,
   pkgs,
   lib,
+  # The real pi of the end-to-end checks (the flake input `pi`).
+  pi,
 }: let
   system = pkgs.stdenv.hostPlatform.system;
   leakLib = import ./leak {inherit lib pkgs;};
@@ -18,6 +20,7 @@
     root = ../.;
     fileset = lib.fileset.unions [../package.json ../extensions ../test];
   };
+  piVersion = import ./pi-version.nix {inherit pkgs lib pi;};
 in {
   # The unit tests run when the package builds (package.nix).
   unit = self.packages.${system}.quota-wait;
@@ -29,6 +32,8 @@ in {
   npm-deps = npm.check;
   leak = leakLib.check ../.;
   leak-selftest = leakLib.selftest;
+  # The end-to-end pi: at least the minimum, the type check's version.
+  pi-version = piVersion;
   # The citations test over every tracked file (the unit build sees only the
   # package's sources): the flake's own source is the git-tracked tree.
   citations = pkgs.runCommand "citations" {nativeBuildInputs = [pkgs.nodejs];} ''

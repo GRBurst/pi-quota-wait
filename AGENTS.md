@@ -75,13 +75,22 @@ Commits are unsigned: `git -c commit.gpgsign=false commit`.
 | `npm-deps` | the toolchain installed from `checks/npm/package-lock.json` is what `package.json` there declares |
 | `leak`, `leak-selftest` | the leak scan below, and its own self-test |
 | `citations` | `test/citations.test.ts` over every tracked file (the flake's source): no citation of documents kept outside the repository |
+| `pi-version` | the end-to-end pi (`pi --version`) is at least the minimum quota-wait supports (1.7.0) and equals the type check's npm package |
 
 pi's types for the type check come from the npm package
 `@earendil-works/pi-coding-agent`, pinned in `checks/npm` to the minimum pi
-the extension supports (1.7.0), through the committed lock: no pi flake input
-and no pi build. A pi flake input for the end-to-end checks (real pi, offline)
-joins with them; it serves them only, and a check then requires its
+the extension supports (1.7.0), through the committed lock: no pi build for
+the types. The flake input `pi` (`github:earendil-works/pi/v1.7.0`, not
+followed: upstream's own build with its own nixpkgs) is the real pi of the
+end-to-end checks; it serves them only, and `pi-version` requires its
 version to equal the npm package's, so there is one version of pi in use.
+
+Updating pi: bump the tag of the input and the npm package together
+(`nix flake lock --update-input pi`, then `checks/npm` as below), build
+`pi-version` once with `timeout -s KILL 3600` instead of 900 (the first build
+of a pi release fetches its npm dependencies and builds it from source; about
+3 min with a warm binary cache, far longer without), then run every `e2e-*`
+check. Later builds hit the store.
 
 Change `checks/npm/package.json`, then `npm install --package-lock-only
 --ignore-scripts` there, then set `npmDepsHash` in `checks/npm/default.nix` to
