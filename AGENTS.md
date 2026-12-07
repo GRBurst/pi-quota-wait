@@ -79,9 +79,9 @@ Commits are unsigned: `git -c commit.gpgsign=false commit`.
 | `e2e-<case>` | the real pi against the fake server, one per `e2e/cases/<case>.ts`: `retry` (pi's retry held until the reset; the session's record opens and closes), `continue` (a text pi does not retry: the continuation resends the turn), `noretry` (pi's retry off: the continuation again), `thread` (message threads: the resend is the failed request again), `abort` (an RPC abort during a hold: cancelled for "abort", nothing sent after it), `steer` (an RPC steer during a hold goes out once, after the reset), `child` (a child of pi-setup's actor and its parent wait for one reset: one lead, the roster shows `⏳`, no error notice), `restart` (a quit or a crash during a hold resumes once after a restart; an abort before the quit does not; three scenarios side by side) |
 
 pi's types for the type check come from the npm package
-`@earendil-works/pi-coding-agent`, pinned in `checks/npm` to the minimum pi
-the extension supports (1.7.0), through the committed lock: no pi build for
-the types. The flake input `pi` (`github:earendil-works/pi/v1.7.0`, not
+`@earendil-works/pi-coding-agent`, pinned in `checks/npm` to the version the end-to-end
+pi runs (1.8.0; the extension supports 1.7.0 or later), through the committed lock: no pi build for
+the types. The flake input `pi` (`github:earendil-works/pi/v1.8.0`, not
 followed: upstream's own build with its own nixpkgs) is the real pi of the
 end-to-end checks; it serves them only, and `pi-version` requires its
 version to equal the npm package's, so there is one version of pi in use.
