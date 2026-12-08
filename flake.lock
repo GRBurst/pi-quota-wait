@@ -49,11 +49,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1795546490,
-        "narHash": "sha256-fD1nLSQM8tFob51/thCOr49JIAIjoqybAY27/+hwZQI=",
+        "lastModified": 1796087880,
+        "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
         "owner": "nixos",
         "repo": "nixpkgs",
-        "rev": "58d0d3e9d527ca7263be6a45d1f86eacdc700dab",
+        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
         "type": "github"
       },
       "original": {
@@ -166,6 +166,23 @@
         "type": "github"
       }
     },
+    "pi-quota-wait": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796306279,
+        "narHash": "sha256-hu96KznJf/aBDuEJ9M7lwTzGffQG4OMtFPfY60tch/Y=",
+        "owner": "GRBurst",
+        "repo": "pi-quota-wait",
+        "rev": "04098417d881910bdb7b56491ac0a1d46e68ae87",
+        "type": "github"
+      },
+      "original": {
+        "owner": "GRBurst",
+        "ref": "v0.1.0",
+        "repo": "pi-quota-wait",
+        "type": "github"
+      }
+    },
     "pi-session-name": {
       "flake": false,
       "locked": {
@@ -193,17 +210,18 @@
         "pi-actor-subagents": "pi-actor-subagents",
         "pi-claude-auth": "pi-claude-auth",
         "pi-question": "pi-question",
+        "pi-quota-wait": "pi-quota-wait",
         "pi-session-name": "pi-session-name",
         "pi-upstream": [
           "pi"
         ]
       },
       "locked": {
-        "lastModified": 1795872118,
-        "narHash": "sha256-REFavzhCkfwOpyWDO7jPGrdbtrits4ShSMBjllVhhKc=",
+        "lastModified": 1796668760,
+        "narHash": "sha256-oWrC4xvJulZIVbZ93b1UOe35TlVdDQd3ZbBY5R+NO3A=",
         "owner": "GRBurst",
         "repo": "pi-setup",
-        "rev": "a07371866700f8c34a9ddcc003979e33ca3f3a91",
+        "rev": "d5da32596d2f211f5922adf43519330d6636db9b",
         "type": "github"
       },
       "original": {
