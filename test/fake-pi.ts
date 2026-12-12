@@ -3,10 +3,16 @@
 // events the way pi does (each hook's handlers in turn, awaited). Mirrors
 // pi-economics' token-meter test/fake-pi.ts.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { CompletionItem } from "../extensions/quota-wait/core/completions.ts";
 import type { BranchEntry } from "../extensions/quota-wait/core/restart.ts";
 
 type Handler = (e: any, ctx: any) => unknown;
-type Command = { description?: string; handler(args: string, ctx: any): Promise<void> };
+type Command = {
+  description?: string;
+  /** What pi's editor offers for the command's argument; pi's own type has it optional. */
+  getArgumentCompletions?(prefix: string): CompletionItem[] | null;
+  handler(args: string, ctx: any): Promise<void>;
+};
 
 export type Model = { provider: string; id: string };
 export type SessionOpts = {

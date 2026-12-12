@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ADAPTERS } from "../core/adapter.ts";
 import { rateLimitLike } from "../core/classify.ts";
+import { completeArgument, type ArgumentSlot } from "../core/completions.ts";
 import { decide, type Evidence } from "../core/decide.ts";
 import { CHANNEL, endEvent, skipEvent, startEvent, type CancelReason, type Mode, type QuotaWaitEvent, type SkipReason } from "../core/events.ts";
 import { isChildSessionFile, openRecord, restartDecision, type BranchEntry, type RecordData } from "../core/restart.ts";
@@ -29,6 +30,12 @@ export const RESUME_MESSAGE = {
   content: "Quota window reset; continuing the interrupted run.",
   display: true,
 };
+
+/** The command's one argument: an empty argument is the status report. */
+const CANCEL = "cancel";
+
+/** What pi's editor offers for the command's argument. */
+const ARGUMENT_SLOTS: readonly ArgumentSlot[] = [{ value: CANCEL, description: "end every wait in this process" }];
 
 export type SessionDeps = {
   process: ProcessDeps;
@@ -381,10 +388,11 @@ export function install(pi: ExtensionAPI, deps: SessionDeps): void {
 
   pi.registerCommand("quota-wait", {
     description: "Show the waits for a provider's quota window; 'cancel' ends them all",
+    getArgumentCompletions: (prefix: string) => completeArgument(prefix, ARGUMENT_SLOTS),
     handler: async (args, ctx) => {
       const say = (m: string): void => ctx.ui.notify(m, "info");
       if (on === undefined) return say("quota-wait: off (enable it in quota-wait/settings.json of the agent dir)");
-      if (args.trim() === "cancel") {
+      if (args.trim() === CANCEL) {
         const count = on.rt.cancelAll("command");
         return say(`quota-wait: cancelled ${count} wait${count === 1 ? "" : "s"}`);
       }
