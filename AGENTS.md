@@ -21,6 +21,7 @@ The pure core, `extensions/quota-wait/core/` (tests in `test/`, one file per mod
 | `decide.ts` | wait, skip, probe or not ours, from the evidence chain |
 | `coordinator.ts` | the reducer for many sessions waiting for one reset (episodes: armed, lead-out, open) |
 | `restart.ts` | the open-record rule and the restart decision |
+| `completions.ts` | the argument slots a slash command offers pi's editor, and what a typed argument prefix matches |
 | `runtime-guard.ts` | the single-copy guard, a copy of pi-economics' token-meter guard; not pure (it warns through `console` and keeps a set on `globalThis`) |
 
 The shell, `extensions/quota-wait/shell/` (tests in `test/`: `runtime.test.ts`,
