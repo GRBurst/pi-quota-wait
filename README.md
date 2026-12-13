@@ -38,7 +38,7 @@ loads quota-wait in the main session and in subagent children;
 Without Nix:
 
 ```sh
-pi install git:github.com/GRBurst/pi-quota-wait@v0.1.0
+pi install git:github.com/GRBurst/pi-quota-wait@v0.2.0
 mkdir -p ~/.pi/agent/quota-wait
 echo '{ "enabled": true }' > ~/.pi/agent/quota-wait/settings.json
 ```
